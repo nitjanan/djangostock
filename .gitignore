@@ -48,3 +48,6 @@ htmlcov/
 
 # Playwright MCP artifacts
 .playwright-mcp/
+
+# VAPID private key -- ห้าม commit
+deploy/.vapid.json
