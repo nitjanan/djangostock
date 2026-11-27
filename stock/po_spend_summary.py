@@ -4,12 +4,16 @@ PO ที่นับ: อนุมัติแล้ว (approver_status = 2) �
 
 - ยอดของแต่ละบรรทัด = ราคารวมของบรรทัด × ยอดรวมทั้งสิ้นของ PO ÷ ผลรวมราคารวมทุกบรรทัดใน PO
   กระจาย VAT และส่วนลดท้ายบิลลงทุกบรรทัด ผลรวมของบรรทัดจึงเท่ากับยอด PO (รวม VAT) พอดี
-- ประเภทค่าใช้จ่าย: กลุ่มสินค้า → PoSpendType ตามตาราง PoSpendTypeCategory กลุ่มที่ยังไม่จับคู่
-  หรือสินค้าที่ไม่มีกลุ่มรวมไว้ที่ประเภท "unmapped"
+- บริษัท: ไม่นับบริษัทที่ไม่ใช่เหมือง (EXCLUDED_COMPANIES เช่น J1 เจ.โอ.บี) ตามหน้าต้นแบบ
+  เปลี่ยนได้ที่ settings.PO_SPEND_EXCLUDED_COMPANIES
+- ประเภทค่าใช้จ่าย: กลุ่มสินค้า → PoSpendType ตามตาราง PoSpendTypeCategory
+  สินค้าที่ไม่มีกลุ่มสินค้าใช้ 2 ตัวอักษรแรกของรหัสสินค้าตาม PoSpendTypePrefix (เช่น PT → เครื่องจักร)
+  ที่ยังจับคู่ไม่ได้รวมไว้ที่ประเภท "unmapped"
 - PO น้ำมัน: PO ที่มีอย่างน้อย 1 บรรทัดเป็นประเภทที่ is_oil
 - ลิตร: ผลรวม quantity ของบรรทัดประเภทน้ำมัน
 - ช่วงมูลค่า: จัด PO ลงช่วงตามยอดรวมทั้งสิ้น (รวมขอบบน) 0–10,000, 10,000.01–20,000, … , 90,000.01–100,000, เกิน 100,000
-- จำนวนเครื่องจักร: จำนวนรถ/เครื่องจักร (Requisition.car) ที่ไม่ซ้ำกันในบรรทัด PO ของเดือนนั้น
+- จำนวนเครื่องจักร: จำนวนรหัสรถ/เครื่องจักร (Requisition.car) ที่ไม่ซ้ำกันในบรรทัด PO ของเดือนนั้น
+  ไม่นับรหัสแผนก (ขึ้นต้นด้วย A เช่น A18 พัสดุ, A22 ธุรการ) และ OTHER
 """
 
 import math
@@ -17,11 +21,16 @@ from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
 
-from stock.models import BaseBranchCompany, PoSpendType, PoSpendTypeCategory, PurchaseOrderItem
+from django.conf import settings
+
+from stock.models import BaseBranchCompany, PoSpendType, PoSpendTypeCategory, PoSpendTypePrefix, PurchaseOrderItem
 from stock.oil_price import monthly_prices
 
 APPROVED = 2
 UNMAPPED = {'code': 'unmapped', 'name': 'ยังไม่จับคู่', 'is_oil': False}
+PREFIX_LENGTH = 2
+NON_MACHINE_PREFIXES = ('A',)  # รหัสแผนก/หน่วยงาน
+NON_MACHINE_CODES = ('OTHER',)
 BAND_LABELS = ['0-10K'] + ['{}-{}K'.format(n * 10, n * 10 + 10) for n in range(1, 10)] + ['>100K']
 
 
@@ -30,6 +39,15 @@ def band_index(amount):
     if amount <= 10000:
         return 0
     return min(10, math.ceil(amount / 10000) - 1)
+
+
+def excluded_companies():
+    return set(getattr(settings, 'PO_SPEND_EXCLUDED_COMPANIES', ('ALL', 'J1')))
+
+
+def is_machine(code):
+    code = (code or '').strip().upper()
+    return bool(code) and code not in NON_MACHINE_CODES and not code.startswith(NON_MACHINE_PREFIXES)
 
 
 def _parse(day):
@@ -49,16 +67,30 @@ def collect_po_spend_summary(start_date, end_date):
         m['category_id']: type_by_id[m['spend_type_id']]
         for m in PoSpendTypeCategory.objects.filter(spend_type__isnull=False).values('category_id', 'spend_type_id')
     }
+    prefix_type = {
+        m['prefix']: type_by_id[m['spend_type_id']]
+        for m in PoSpendTypePrefix.objects.filter(spend_type__isnull=False).values('prefix', 'spend_type_id')
+    }
+
+    def spend_type_of(line):
+        category = line['item__product__category_id']
+        if category is not None:
+            return category_type.get(category, UNMAPPED)
+        prefix = (line['item__product_id'] or '')[:PREFIX_LENGTH].upper()
+        return prefix_type.get(prefix, UNMAPPED)
 
     lines = list(
         PurchaseOrderItem.objects.filter(
             po__approver_status_id=APPROVED,
             po__is_cancel=False,
             po__created__range=(start, end),
+        ).exclude(
+            po__branch_company__code__in=excluded_companies(),
         ).values(
             'po_id', 'po__created', 'po__branch_company__code', 'po__amount', 'price', 'quantity',
             'item__product__name', 'item__product_name', 'item__product__category_id',
-            'item__product__category__name', 'item__requisit__car_id',
+            'item__product__category__name', 'item__product_id',
+            'item__requisit__car_id', 'item__requisit__car__code',
         )
     )
 
@@ -80,9 +112,10 @@ def collect_po_spend_summary(start_date, end_date):
         price = line['price'] or Decimal('0')
         amount = price * po_amount / line_total[po_id] if line_total[po_id] else Decimal('0')
 
-        spend_type = category_type.get(line['item__product__category_id'], UNMAPPED)
+        spend_type = spend_type_of(line)
         if spend_type is UNMAPPED:
-            name = line['item__product__category__name'] or '(ไม่มีกลุ่มสินค้า)'
+            name = line['item__product__category__name'] or '(ไม่มีกลุ่มสินค้า) รหัสขึ้นต้น {}'.format(
+                (line['item__product_id'] or '-')[:PREFIX_LENGTH].upper())
             unmapped[name]['amount'] += amount
             unmapped[name]['lines'] += 1
 
@@ -98,7 +131,7 @@ def collect_po_spend_summary(start_date, end_date):
         was_oil = pos[po_id][3] if po_id in pos else False
         pos[po_id] = (company, month, po_amount, was_oil or spend_type['is_oil'])
 
-        if line['item__requisit__car_id']:
+        if line['item__requisit__car_id'] and is_machine(line['item__requisit__car__code']):
             machines[(company, month)].add(line['item__requisit__car_id'])
 
     paycategory = []
