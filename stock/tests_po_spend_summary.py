@@ -22,6 +22,7 @@ from stock.models import (
     MarketOilPriceMonthly,
     PoSpendType,
     PoSpendTypeCategory,
+    PoSpendTypePrefix,
     Product,
     PurchaseOrder,
     PurchaseOrderItem,
@@ -195,3 +196,48 @@ class MarketOilPriceTestCase(TestCase):
 
         self.assertEqual(MarketOilPriceDaily.objects.get().price, Decimal("39.34"))
         self.assertEqual(MarketOilPriceMonthly.objects.get().days, 1)
+
+
+class PoSpendSummaryHtmlRulesTestCase(PoSpendSummaryTestCase):
+    """กติกาเดียวกับหน้าต้นแบบ Mine PO Spend Dashboard (IT)"""
+
+    def test_non_mine_company_j1_is_left_out(self):
+        j1 = BaseBranchCompany.objects.create(id="10", code="J1", name="เจ.โอ.บี")
+        self.line(self.po("PO-J1", j1, datetime.date(2026, 5, 1), "1000"), self.filter, "1000")
+        self.line(self.po("PO-S1", self.s1, datetime.date(2026, 5, 1), "500"), self.filter, "500")
+
+        result = collect_po_spend_summary(START, END)
+
+        self.assertEqual([c["code"] for c in result["companies"]], ["S1"])
+        self.assertEqual([r["company"] for r in result["po_count"]], ["S1"])
+
+    def test_item_without_category_uses_code_prefix(self):
+        machine = Product.objects.create(id="PT-0001", name="รถตักมือสอง", slug="pt-0001")
+        unknown = Product.objects.create(id="ZZ-0001", name="ของแปลก", slug="zz-0001")
+        # migration 0165 ตั้ง PT → เครื่องจักร ไว้แล้ว
+        self.assertEqual(PoSpendTypePrefix.objects.get(prefix="PT").spend_type.code, "capex")
+        po = self.po("PO-PT", self.s1, datetime.date(2026, 3, 1), "3000")
+        self.line(po, machine, "2000")
+        self.line(po, unknown, "1000")
+
+        result = collect_po_spend_summary(START, END)
+
+        self.assertEqual(self.cell(result, "capex", "S1", "2026-03")["amount"], 2000.0)
+        self.assertEqual(
+            result["unmapped_categories"],
+            [{"name": "(ไม่มีกลุ่มสินค้า) รหัสขึ้นต้น ZZ", "amount": 1000.0, "lines": 1}],
+        )
+
+    def test_machines_skip_department_and_other_codes(self):
+        po = self.po("PO-M", self.s1, datetime.date(2026, 4, 1), "300")
+        for code, name in [("A18", "พัสดุ"), ("OTHER", "อื่นๆ"), ("S2", "CAT950H")]:
+            car = BaseCar.objects.create(code=code, name=name)
+            requisit = Requisition.objects.create(
+                name=self.user, chief_approve_user_name=self.user, supplies_approve_user_name=self.user,
+                branch_company=self.s1, car=car,
+            )
+            self.line(po, self.filter, "100", requisit=requisit)
+
+        result = collect_po_spend_summary(START, END)
+
+        self.assertEqual(result["machines"], [{"company": "S1", "month": "2026-04", "count": 1}])
