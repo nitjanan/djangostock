@@ -2358,3 +2358,71 @@ class DocumentChangeLog(models.Model):
 
     def __str__(self):
         return '{} {} {} {}'.format(self.doc_ref_no, self.model_name, self.get_action_display(), self.created)
+
+
+#ประเภทค่าใช้จ่ายของ PO ที่ dashboard ใช้แสดงผล (Mine PO Spend Dashboard) ดู stock/po_spend_summary.py
+class PoSpendType(models.Model):
+    code = models.SlugField(max_length=30, unique=True, verbose_name='รหัส') #dashboard ใช้เลือกสีกราฟ ห้ามเปลี่ยนหลังใช้งาน
+    name = models.CharField(max_length=255, verbose_name='ชื่อประเภท')
+    is_oil = models.BooleanField(default=False, verbose_name='เป็นน้ำมัน') #PO ที่มีรายการประเภทนี้นับเป็น PO น้ำมัน และนับลิตร
+    sort_order = models.PositiveIntegerField(default=0, verbose_name='ลำดับ')
+
+    class Meta:
+        db_table = 'PoSpendType'
+        ordering = ('sort_order', 'id')
+        verbose_name = 'ประเภทค่าใช้จ่าย PO'
+        verbose_name_plural = 'ประเภทค่าใช้จ่าย PO (dashboard)'
+
+    def __str__(self):
+        return self.name
+
+#จับคู่กลุ่มสินค้า (Category) → ประเภทค่าใช้จ่าย กลุ่มที่ไม่มีแถวหรือไม่ได้เลือกประเภท = ยังไม่จับคู่
+class PoSpendTypeCategory(models.Model):
+    category = models.OneToOneField(Category, on_delete=models.CASCADE, related_name='po_spend_type_map', verbose_name='กลุ่มสินค้า')
+    spend_type = models.ForeignKey(PoSpendType, on_delete=models.SET_NULL, null=True, blank=True, related_name='categories', verbose_name='ประเภทค่าใช้จ่าย')
+
+    class Meta:
+        db_table = 'PoSpendTypeCategory'
+        ordering = ('category__id',)
+        verbose_name = 'การจับคู่กลุ่มสินค้า'
+        verbose_name_plural = 'จับคู่กลุ่มสินค้า → ประเภทค่าใช้จ่าย PO'
+
+    def __str__(self):
+        return '{} → {}'.format(self.category, self.spend_type or '-')
+
+#ราคาน้ำมันตลาดรายวัน ดึงจาก API บางจาก (manage.py fetch_oil_price) ดู stock/oil_price.py
+class MarketOilPriceDaily(models.Model):
+    date = models.DateField(unique=True, verbose_name='วันที่')
+    product_name = models.CharField(max_length=255, verbose_name='ชื่อน้ำมัน')
+    price = models.DecimalField(max_digits=8, decimal_places=2, verbose_name='ราคา (บาท/ลิตร)')
+    fetched_at = models.DateTimeField(auto_now=True, verbose_name='ดึงข้อมูลเมื่อ')
+
+    class Meta:
+        db_table = 'MarketOilPriceDaily'
+        ordering = ('-date',)
+        verbose_name = 'ราคาน้ำมันตลาดรายวัน'
+        verbose_name_plural = 'ราคาน้ำมันตลาดรายวัน (บางจาก)'
+
+    def __str__(self):
+        return '{} {}'.format(self.date, self.price)
+
+#ค่าเฉลี่ยรายเดือนที่ dashboard ใช้ วาดเส้น Thai market price B7 แถวที่ is_manual ระบบจะไม่คำนวณทับ
+class MarketOilPriceMonthly(models.Model):
+    month = models.DateField(unique=True, verbose_name='เดือน') #เก็บเป็นวันที่ 1 ของเดือน
+    price = models.DecimalField(max_digits=8, decimal_places=2, verbose_name='ราคาเฉลี่ย (บาท/ลิตร)')
+    days = models.PositiveIntegerField(default=0, verbose_name='จำนวนวันที่ใช้คำนวณ')
+    is_manual = models.BooleanField(default=False, verbose_name='กรอกเอง')
+    updated = models.DateTimeField(auto_now=True, verbose_name='แก้ไขล่าสุด')
+
+    class Meta:
+        db_table = 'MarketOilPriceMonthly'
+        ordering = ('-month',)
+        verbose_name = 'ราคาน้ำมันตลาดรายเดือน'
+        verbose_name_plural = 'ราคาน้ำมันตลาดรายเดือน (B7)'
+
+    def save(self, *args, **kwargs):
+        self.month = self.month.replace(day=1)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return '{:%Y-%m} {}'.format(self.month, self.price)
