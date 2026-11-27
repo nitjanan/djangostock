@@ -1,3 +1,4 @@
+{% load templatehelpers %}
 <nav class="hidden-print" id="sidebar">
     <div class="sidebar-header">
         <h3><a href="{% url 'home' %}"><img src="/media/company/STG_logo.png" class="rounded center" style="-webkit-filter: drop-shadow(5px 5px 5px #45507f); filter: drop-shadow(5px 5px 5px #45507f);" width="130" height="65"></a></h3>
@@ -224,6 +225,21 @@
                     </a>
                 </li>
                 {% endif %}
+            </ul>
+        </li>
+        {% endif %}
+        {% if request.user|can_manage_po_spend %}
+        <li class="">
+            <a href="#poSpendSubmenu" data-toggle="collapse" aria-expanded="{% if pos_show %}true{% else %}false{% endif %}" class="dropdown-toggle">
+                <i class="fas fa-chart-bar"></i> Dashboard PO
+            </a>
+            <ul class="collapse list-unstyled {{pos_show}}" id="poSpendSubmenu">
+                <li>
+                    <a class="{{pos_map_page}}" href="{% url 'poSpendCategoryMap' %}">จับคู่กลุ่มสินค้า</a>
+                </li>
+                <li>
+                    <a class="{{pos_oil_page}}" href="{% url 'poSpendOilPrice' %}">ราคาน้ำมันตลาดรายเดือน</a>
+                </li>
             </ul>
         </li>
         {% endif %}

@@ -150,3 +150,10 @@ def thai_similar_rules():
     }, ensure_ascii=False, cls=DjangoJSONEncoder)
     #escape < > & แบบเดียวกับ json_script ของ Django จึงฝังใน <script> ได้อย่างปลอดภัย
     return mark_safe(data.translate(_json_script_escapes))  # nosec B308 B703
+
+
+@register.filter
+def can_manage_po_spend(user):
+    """เมนู "Dashboard PO" ใน sidebar: superuser และกลุ่ม POSpend"""
+    from stock.po_spend_settings import can_manage_po_spend as allowed
+    return allowed(user)
