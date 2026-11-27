@@ -776,3 +776,51 @@ class DocumentChangeLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+from stock.models import MarketOilPriceDaily, MarketOilPriceMonthly, PoSpendType, PoSpendTypeCategory
+
+
+@admin.register(PoSpendType)
+class PoSpendTypeAdmin(admin.ModelAdmin):
+    """ประเภทค่าใช้จ่ายที่ Mine PO Spend Dashboard แสดง (code ใช้เลือกสีกราฟใน dashboard)"""
+    list_display = ('sort_order', 'code', 'name', 'is_oil')
+    list_display_links = ('code',)
+    list_editable = ('sort_order', 'name', 'is_oil')
+
+
+@admin.register(PoSpendTypeCategory)
+class PoSpendTypeCategoryAdmin(admin.ModelAdmin):
+    """จับคู่กลุ่มสินค้า → ประเภทค่าใช้จ่าย เลือกประเภทในตารางแล้วกดบันทึกทีเดียวได้ทั้งหน้า"""
+    list_display = ('category', 'spend_type')
+    list_editable = ('spend_type',)
+    list_filter = ('spend_type',)  # มีตัวเลือก "ว่าง" ไว้หากลุ่มที่ยังไม่จับคู่
+    search_fields = ('category__name',)
+    list_select_related = ('category', 'spend_type')
+    list_per_page = 200
+
+    def changelist_view(self, request, extra_context=None):
+        #กลุ่มสินค้าที่เพิ่มทีหลังยังไม่มีแถวจับคู่ สร้างให้ก่อนแสดงรายการ
+        missing = Category.objects.filter(po_spend_type_map__isnull=True)
+        PoSpendTypeCategory.objects.bulk_create([PoSpendTypeCategory(category=c) for c in missing])
+        return super().changelist_view(request, extra_context)
+
+
+@admin.register(MarketOilPriceDaily)
+class MarketOilPriceDailyAdmin(admin.ModelAdmin):
+    """ราคาที่ดึงจาก API บางจากวันละครั้ง (manage.py fetch_oil_price)"""
+    list_display = ('date', 'product_name', 'price', 'fetched_at')
+    date_hierarchy = 'date'
+    readonly_fields = ('fetched_at',)
+
+
+@admin.register(MarketOilPriceMonthly)
+class MarketOilPriceMonthlyAdmin(admin.ModelAdmin):
+    """ค่าเฉลี่ยรายเดือนที่ dashboard ใช้ ติ๊ก "กรอกเอง" เมื่อกรอกหรือแก้ราคาเอง ระบบจะไม่คำนวณทับ"""
+    list_display = ('month_label', 'price', 'days', 'is_manual', 'updated')
+    list_filter = ('is_manual',)
+    readonly_fields = ('updated',)
+
+    @admin.display(description='เดือน', ordering='month')
+    def month_label(self, obj):
+        return obj.month.strftime('%Y-%m')
