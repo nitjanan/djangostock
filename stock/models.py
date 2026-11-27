@@ -2390,6 +2390,24 @@ class PoSpendTypeCategory(models.Model):
     def __str__(self):
         return '{} → {}'.format(self.category, self.spend_type or '-')
 
+#สินค้าที่ไม่มีกลุ่มสินค้า: จับคู่ด้วย 2 ตัวอักษรแรกของรหัสสินค้า (เช่น PT → เครื่องจักร) ตามหน้าต้นแบบ
+class PoSpendTypePrefix(models.Model):
+    prefix = models.CharField(max_length=10, unique=True, verbose_name='ตัวอักษรต้นรหัสสินค้า')
+    spend_type = models.ForeignKey(PoSpendType, on_delete=models.SET_NULL, null=True, blank=True, related_name='prefixes', verbose_name='ประเภทค่าใช้จ่าย')
+
+    class Meta:
+        db_table = 'PoSpendTypePrefix'
+        ordering = ('prefix',)
+        verbose_name = 'การจับคู่รหัสสินค้าที่ไม่มีกลุ่ม'
+        verbose_name_plural = 'จับคู่รหัสสินค้า (ไม่มีกลุ่มสินค้า) → ประเภทค่าใช้จ่าย PO'
+
+    def save(self, *args, **kwargs):
+        self.prefix = (self.prefix or '').strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return '{} → {}'.format(self.prefix, self.spend_type or '-')
+
 #ราคาน้ำมันตลาดรายวัน ดึงจาก API บางจาก (manage.py fetch_oil_price) ดู stock/oil_price.py
 class MarketOilPriceDaily(models.Model):
     date = models.DateField(unique=True, verbose_name='วันที่')
