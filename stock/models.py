@@ -2395,6 +2395,7 @@ class MarketOilPriceDaily(models.Model):
     date = models.DateField(unique=True, verbose_name='วันที่')
     product_name = models.CharField(max_length=255, verbose_name='ชื่อน้ำมัน')
     price = models.DecimalField(max_digits=8, decimal_places=2, verbose_name='ราคา (บาท/ลิตร)')
+    is_manual = models.BooleanField(default=False, verbose_name='แก้เอง') #แก้/เพิ่มเองในหน้าราคาน้ำมัน fetch_oil_price จะไม่เขียนทับ
     fetched_at = models.DateTimeField(auto_now=True, verbose_name='ดึงข้อมูลเมื่อ')
 
     class Meta:

@@ -49,6 +49,10 @@ def fetch_today(session=requests):
     name = product_name()
     price = parse_today_price(response.json(), name)
     today = timezone.now().date()  # USE_TZ = False: now() เป็นเวลาท้องถิ่น
+    existing = MarketOilPriceDaily.objects.filter(date=today).first()
+    if existing and existing.is_manual:
+        # วันที่แก้เองในหน้าราคาน้ำมัน ไม่เขียนทับ
+        return today, existing.price
     MarketOilPriceDaily.objects.update_or_create(
         date=today, defaults={'product_name': name, 'price': price}
     )
