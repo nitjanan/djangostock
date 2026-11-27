@@ -43,6 +43,7 @@ from .exp_car import maintenance_cars, resolve_exp_car
 from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
+from .po_spend_summary import collect_po_spend_summary
 from tablib import Dataset
 from django.db.models import Q
 from django.core.cache import cache
@@ -12642,6 +12643,18 @@ def getapiCarlogJobsAll(request, start_date, end_date):
     จากบันทึกการใช้รถ ให้ fleet dashboard ดู stock/carlog_jobs.py
     """
     return Response(collect_carlog_jobs(start_date, end_date))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def getapiPoSpendSummaryAll(request, start_date, end_date):
+    """ยอด PO สรุปตามบริษัท × เดือน × ประเภทค่าใช้จ่าย จำนวน PO น้ำมัน/ไม่ใช่น้ำมัน ช่วงมูลค่า
+    และราคาน้ำมันตลาด ให้ Mine PO Spend Dashboard ดู stock/po_spend_summary.py
+    """
+    try:
+        return Response(collect_po_spend_summary(start_date, end_date))
+    except ValueError:
+        return Response({'detail': 'วันที่ต้องเป็นรูปแบบ YYYY-MM-DD'}, status=400)
 
 
 def query_exp_car_type(start_date, end_date, b_com):
