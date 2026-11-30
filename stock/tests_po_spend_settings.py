@@ -20,7 +20,7 @@ from stock.models import (
 )
 
 
-@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage', MARKET_OIL_AUTO_FETCH=False)
 class PoSpendSettingsTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -87,31 +87,6 @@ class PoSpendSettingsTestCase(TestCase):
         self.login(self.member)
         return self.client.post(reverse("poSpendOilPrice"), data)
 
-    def test_save_manual_price_marks_month_manual(self):
-        self.post_price(action="save", month="2026-03", price="32.10")
-        month = MarketOilPriceMonthly.objects.get()
-        self.assertEqual((month.month, month.price, month.is_manual), (datetime.date(2026, 3, 1), Decimal("32.10"), True))
-
-        self.post_price(action="save", month="2026-03", price="33")
-        self.assertEqual(MarketOilPriceMonthly.objects.get().price, Decimal("33.00"))
-
-    def test_invalid_price_is_rejected(self):
-        for month, price in [("2026-03", "abc"), ("2026-03", "0"), ("bad", "30")]:
-            self.post_price(action="save", month=month, price=price)
-        self.assertFalse(MarketOilPriceMonthly.objects.exists())
-
-    def test_reset_uses_daily_average_or_removes_month(self):
-        for day, price in [(1, "40.00"), (2, "41.00")]:
-            MarketOilPriceDaily.objects.create(date=datetime.date(2026, 11, day), product_name="x", price=price)
-        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 11, 1), price="30.00", is_manual=True)
-        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 2, 1), price="29.94", is_manual=True)
-
-        self.post_price(action="reset", month="2026-11")
-        self.post_price(action="reset", month="2026-02")
-
-        november = MarketOilPriceMonthly.objects.get()
-        self.assertEqual((november.price, november.days, november.is_manual), (Decimal("40.50"), 2, False))
-
     def test_fetch_today_button(self):
         response = mock.Mock()
         response.json.return_value = [{"OilList": json.dumps([{"OilName": "ไฮดีเซล S", "PriceToday": 39.34}])}]
@@ -119,37 +94,18 @@ class PoSpendSettingsTestCase(TestCase):
             self.post_price(action="fetch")
         self.assertEqual(MarketOilPriceDaily.objects.get().price, Decimal("39.34"))
 
-    def test_daily_prices_of_selected_month_with_change(self):
-        for day, price in [(datetime.date(2026, 10, 31), "40.00"), (datetime.date(2026, 11, 1), "40.50"), (datetime.date(2026, 11, 2), "40.20")]:
-            MarketOilPriceDaily.objects.create(date=day, product_name="ไฮดีเซล S", price=price)
-        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 11, 1), price="40.35", days=2)
-        self.login(self.member)
-
-        response = self.client.get(reverse("poSpendOilPrice"))  # ไม่ระบุเดือน = เดือนล่าสุด
-        self.assertEqual(response.context["selected_month"], datetime.date(2026, 11, 1))
-        changes = [(d.date.day, d.change) for d in response.context["daily_rows"]]
-        self.assertEqual(changes, [(1, Decimal("0.50")), (2, Decimal("-0.30"))])
-
-        response = self.client.get(reverse("poSpendOilPrice"), {"month": "2026-10"})
-        self.assertEqual([d.change for d in response.context["daily_rows"]], [None])
-
     def test_edit_and_add_daily_price_recomputes_month(self):
         MarketOilPriceDaily.objects.create(date=datetime.date(2026, 11, 1), product_name="ไฮดีเซล S", price="40.00")
         recompute = MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 11, 1), price="40.00", days=1)
 
         response = self.post_price(action="save_daily", day="2026-11-01", price="41.00")
-        self.assertRedirects(response, reverse("poSpendOilPrice") + "?month=2026-11#daily", fetch_redirect_response=False)
+        self.assertRedirects(response, reverse("poSpendOilPrice") + "?year=2026&month=", fetch_redirect_response=False)
         self.post_price(action="save_daily", day="2026-11-02", price="43.00")  # วันที่ดึงไม่สำเร็จ เพิ่มเอง
 
         edited = MarketOilPriceDaily.objects.get(date=datetime.date(2026, 11, 1))
         self.assertEqual((edited.price, edited.is_manual), (Decimal("41.00"), True))
         recompute.refresh_from_db()
         self.assertEqual((recompute.price, recompute.days), (Decimal("42.00"), 2))
-
-    def test_daily_edit_keeps_manual_monthly_price(self):
-        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 3, 1), price="32.10", is_manual=True)
-        self.post_price(action="save_daily", day="2026-03-05", price="50.00")
-        self.assertEqual(MarketOilPriceMonthly.objects.get().price, Decimal("32.10"))
 
     def test_delete_daily_price(self):
         for day in (1, 2):
@@ -189,6 +145,45 @@ class PoSpendSettingsTestCase(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.spend_type, self.parts)
 
+    def test_editing_daily_overrides_old_manual_month(self):
+        # ราคาเดือนตามราคารายวันเสมอ แม้เคยกรอกราคาเดือนเองไว้ (เช่นใน admin)
+        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 3, 1), price="32.10", is_manual=True)
+        self.post_price(action="save_daily", day="2026-03-05", price="50.00")
+        month = MarketOilPriceMonthly.objects.get()
+        self.assertEqual((month.price, month.days, month.is_manual), (Decimal("50.00"), 1, False))
+
+    def test_daily_list_newest_first_with_month_averages(self):
+        for day, price in [(datetime.date(2025, 12, 31), "39.00"), (datetime.date(2026, 1, 2), "40.00"),
+                           (datetime.date(2026, 1, 5), "41.00")]:
+            MarketOilPriceDaily.objects.create(date=day, product_name="ไฮดีเซล S", price=price)
+        MarketOilPriceMonthly.objects.create(month=datetime.date(2026, 1, 1), price="40.50", days=2)
+        self.login(self.member)
+
+        response = self.client.get(reverse("poSpendOilPrice"), {"year": 2026})
+
+        rows = response.context["rows"]
+        self.assertEqual([(r.date.day, r.change) for r in rows], [(5, Decimal("1.00")), (2, Decimal("1.00"))])
+        self.assertEqual([m.price for m in response.context["months"]], [Decimal("40.50")])
+        self.assertContains(response, "ม.ค. 69")
+        self.assertContains(response, "40.50")
+
+
+    def test_month_filter_and_returning_to_filtered_month(self):
+        for day, price in [(datetime.date(2026, 2, 27), "30.00"), (datetime.date(2026, 3, 2), "31.00"),
+                           (datetime.date(2026, 3, 9), "32.00"), (datetime.date(2026, 4, 1), "33.00")]:
+            MarketOilPriceDaily.objects.create(date=day, product_name="ไฮดีเซล S", price=price)
+        self.login(self.member)
+
+        response = self.client.get(reverse("poSpendOilPrice"), {"year": 2026, "month": 3})
+        rows = response.context["rows"]
+        self.assertEqual([(r.date.day, r.change) for r in rows], [(9, Decimal("1.00")), (2, Decimal("1.00"))])
+        self.assertEqual(response.context["month"], 3)
+        self.assertEqual(len(self.client.get(reverse("poSpendOilPrice"), {"year": 2026, "month": "x"}).context["rows"]), 4)
+
+        filtered = self.post_price(action="save_daily", day="2026-03-09", price="32.50", filter_month="1")
+        self.assertRedirects(filtered, reverse("poSpendOilPrice") + "?year=2026&month=3", fetch_redirect_response=False)
+        whole_year = self.post_price(action="save_daily", day="2026-03-09", price="32.60")
+        self.assertRedirects(whole_year, reverse("poSpendOilPrice") + "?year=2026&month=", fetch_redirect_response=False)
 
 class SeedCategoryMapTestCase(TestCase):
     """migration 0166: จับคู่กลุ่มสินค้าตั้งต้นและสร้างกลุ่ม POSpend"""
