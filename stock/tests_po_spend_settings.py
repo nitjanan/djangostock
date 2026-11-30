@@ -26,7 +26,7 @@ class PoSpendSettingsTestCase(TestCase):
     def setUpTestData(cls):
         BaseBranchCompany.objects.create(id="00", code="ALL", name="ทั้งหมด")
         cls.member = User.objects.create_user(username="pos_member", password="x")
-        cls.member.groups.add(Group.objects.create(name="POSpend"))
+        cls.member.groups.add(Group.objects.get_or_create(name="POSpend")[0])  # migration 0166 สร้างไว้แล้ว
         cls.other = User.objects.create_user(username="pos_other", password="x")
         for user in (cls.member, cls.other):
             UserProfile.objects.create(user=user)
@@ -188,3 +188,41 @@ class PoSpendSettingsTestCase(TestCase):
         self.client.post(reverse("poSpendCategoryMap"), {f"prefix_{row.id}": str(self.parts.id)})
         row.refresh_from_db()
         self.assertEqual(row.spend_type, self.parts)
+
+
+class SeedCategoryMapTestCase(TestCase):
+    """migration 0166: จับคู่กลุ่มสินค้าตั้งต้นและสร้างกลุ่ม POSpend"""
+
+    def seed(self):
+        import importlib
+
+        from django.apps import apps
+
+        migration = importlib.import_module("stock.migrations.0166_seed_po_spend_category_map")
+        migration.seed(apps, None)
+        return migration
+
+    def test_maps_by_name_and_keeps_existing_choice(self):
+        names = {
+            "หมวดน้ำมันดีเซล": "fuel",
+            "หมวดทรัพย์สิน": "capex",
+            "หมวดวัตถุระเบิด&อุปกรณ์เจาะระเบิด": "expl",
+            "หมวดวัสดุก่อสร้าง/สี": "const",
+            "หมวดอุปกรณ์เครื่องมือช่าง/เครื่องใช้": "office",
+            "ค่าบริการต่างๅ": "serv",
+            "หมวดน้ำมันหล่อลื่น&สารหล่อลื่น": "parts",
+            "ค่าแรง ค่าซ่อม": "parts",
+        }
+        for i, name in enumerate(names):
+            Category.objects.create(name=name, slug=f"seed-{i}")
+        kept = Category.objects.create(name="หมวดเลือกเองแล้ว", slug="seed-kept")
+        PoSpendTypeCategory.objects.create(category=kept, spend_type=PoSpendType.objects.get(code="office"))
+
+        self.seed()
+        self.seed()  # รันซ้ำได้
+
+        got = dict(PoSpendTypeCategory.objects.values_list("category__name", "spend_type__code"))
+        for name, code in names.items():
+            self.assertEqual(got[name], code, name)
+        self.assertEqual(got["หมวดเลือกเองแล้ว"], "office")
+        self.assertTrue(Group.objects.filter(name="POSpend").exists())
