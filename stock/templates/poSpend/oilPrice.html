@@ -31,7 +31,7 @@
             <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> บันทึก</button>
           </form>
           <p class="text-muted small mt-3 mb-0">ราคาที่กรอกเองจะติดป้าย "กรอกเอง" ระบบจะไม่คำนวณทับจากราคารายวัน
-            ถ้าต้องการกลับไปใช้ค่าเฉลี่ยจากราคารายวัน กดปุ่ม <i class="fas fa-undo"></i> ในตาราง</p>
+            ถ้าต้องการกลับไปใช้ค่าเฉลี่ยจากราคารายวัน กดปุ่ม "ใช้ค่าเฉลี่ย" ในตาราง</p>
         </div>
       </div>
     </div>
@@ -71,13 +71,13 @@
                     {% if row.latest_daily %}{{ row.latest_daily.date|date:"d/m/Y" }} · {{ row.latest_daily.price|floatformat:2 }}{% else %}-{% endif %}
                   </td>
                   <td class="align-middle text-right text-nowrap">
-                    <button type="button" class="btn btn-link btn-sm p-0 mr-2 js-edit" data-month="{{ row.month|date:'Y-m' }}" data-price="{{ row.price|stringformat:'s' }}" title="แก้ราคาเดือนนี้"><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-outline-primary btn-sm py-0 mr-1 js-edit" data-month="{{ row.month|date:'Y-m' }}" data-price="{{ row.price|stringformat:'s' }}" title="แก้ราคาเดือนนี้"><i class="fas fa-edit"></i> แก้</button>
                     {% if row.is_manual %}
-                    <form method="post" class="d-inline" onsubmit="return confirm('กลับไปใช้ค่าเฉลี่ยจากราคารายวันของเดือน {{ row.month|date:'m/Y' }} ?')">
+                    <form method="post" class="d-inline js-confirm" data-confirm-text="ยืนยันใช้ค่าเฉลี่ย">
                       {% csrf_token %}
                       <input type="hidden" name="action" value="reset">
                       <input type="hidden" name="month" value="{{ row.month|date:'Y-m' }}">
-                      <button type="submit" class="btn btn-link btn-sm p-0" title="ใช้ค่าเฉลี่ยจากราคารายวัน"><i class="fas fa-undo"></i></button>
+                      <button type="submit" class="btn btn-outline-secondary btn-sm py-0" title="เลิกใช้ราคาที่กรอกเอง กลับไปใช้ค่าเฉลี่ยจากราคารายวัน"><i class="fas fa-undo"></i> ใช้ค่าเฉลี่ย</button>
                     </form>
                     {% endif %}
                   </td>
@@ -137,12 +137,12 @@
               <td class="align-middle">{% if d.is_manual %}<span class="badge badge-info">แก้เอง</span>{% else %}<span class="badge badge-light border">บางจาก</span>{% endif %}</td>
               <td class="align-middle small text-muted">{{ d.fetched_at|date:"d/m/Y H:i" }}</td>
               <td class="align-middle text-right text-nowrap">
-                <button type="button" class="btn btn-link btn-sm p-0 mr-2 js-edit-day" data-day="{{ d.date|date:'Y-m-d' }}" data-price="{{ d.price|stringformat:'s' }}" title="แก้ราคาวันนี้"><i class="fas fa-edit"></i></button>
-                <form method="post" class="d-inline" onsubmit="return confirm('ลบราคาวันที่ {{ d.date|date:'d/m/Y' }} ?')">
+                <button type="button" class="btn btn-outline-primary btn-sm py-0 mr-1 js-edit-day" data-day="{{ d.date|date:'Y-m-d' }}" data-price="{{ d.price|stringformat:'s' }}" title="แก้ราคาวันนี้"><i class="fas fa-edit"></i> แก้</button>
+                <form method="post" class="d-inline js-confirm" data-confirm-text="ยืนยันลบ">
                   {% csrf_token %}
                   <input type="hidden" name="action" value="delete_daily">
                   <input type="hidden" name="day" value="{{ d.date|date:'Y-m-d' }}">
-                  <button type="submit" class="btn btn-link btn-sm p-0 text-danger" title="ลบราคาวันนี้"><i class="fas fa-trash-alt"></i></button>
+                  <button type="submit" class="btn btn-outline-danger btn-sm py-0" title="ลบราคาวันนี้"><i class="fas fa-trash-alt"></i> ลบ</button>
                 </form>
               </td>
             </tr>
@@ -169,7 +169,25 @@
     btn.addEventListener('click', function () {
       document.getElementById('day').value = btn.dataset.day;
       document.getElementById('dayPrice').value = btn.dataset.price;
+      document.getElementById('dailyForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
       document.getElementById('dayPrice').focus();
+    });
+  });
+  // ยืนยันด้วยการกดซ้ำที่ปุ่มเดิม (ไม่ใช้ confirm() เพราะบางเบราว์เซอร์/หน้าต่างฝังไม่แสดงกล่องยืนยัน)
+  // กดครั้งแรก ปุ่มเปลี่ยนเป็นข้อความยืนยัน 4 วินาที กดอีกครั้งภายในเวลานั้นจึงส่งฟอร์ม
+  document.querySelectorAll('form.js-confirm').forEach(function (form) {
+    var btn = form.querySelector('button[type=submit]');
+    var original = btn.innerHTML;
+    var timer = null;
+    form.addEventListener('submit', function (event) {
+      if (form.dataset.armed === '1') return;
+      event.preventDefault();
+      form.dataset.armed = '1';
+      btn.textContent = form.dataset.confirmText + '?';
+      timer = setTimeout(function () {
+        form.dataset.armed = '';
+        btn.innerHTML = original;
+      }, 4000);
     });
   });
 </script>
