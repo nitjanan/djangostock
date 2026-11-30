@@ -3,9 +3,11 @@ import json
 from decimal import Decimal
 from unittest import mock
 
+import requests
+
 from django.contrib.auth.models import User
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -29,7 +31,7 @@ from stock.models import (
     Requisition,
     RequisitionItem,
 )
-from stock.oil_price import OilPriceError, parse_today_price, recompute_month
+from stock.oil_price import OilPriceError, ensure_today_price, parse_today_price, recompute_month
 from stock.po_spend_summary import band_index, collect_po_spend_summary
 
 START, END = "2026-01-01", "2026-12-31"
@@ -39,6 +41,7 @@ def bangchak_payload(oils):
     return [{"OilList": json.dumps([{"OilName": n, "PriceToday": p} for n, p in oils])}]
 
 
+@override_settings(MARKET_OIL_AUTO_FETCH=False)
 class PoSpendSummaryTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -197,6 +200,38 @@ class MarketOilPriceTestCase(TestCase):
         self.assertEqual(MarketOilPriceDaily.objects.get().price, Decimal("39.34"))
         self.assertEqual(MarketOilPriceMonthly.objects.get().days, 1)
 
+
+    def test_ensure_today_price_fetches_once_and_survives_errors(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        response = mock.Mock()
+        response.json.return_value = bangchak_payload([("ไฮดีเซล S", 39.34)])
+        morning = datetime.datetime.now().replace(hour=6, minute=0)
+        with mock.patch("stock.oil_price.requests.get", return_value=response) as get:
+            ensure_today_price(now=morning)
+            ensure_today_price(now=morning)  # มีราคาวันนี้แล้ว ไม่ยิงซ้ำ
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(MarketOilPriceDaily.objects.get().price, Decimal("39.34"))
+
+        MarketOilPriceDaily.objects.all().delete()
+        cache.clear()
+        with mock.patch("stock.oil_price.requests.get", side_effect=requests.ConnectionError) as get:
+            self.assertIsNone(ensure_today_price(now=morning))  # ดึงไม่ได้ไม่ทำให้พัง
+            ensure_today_price(now=morning)  # เพิ่งลองไป ยังไม่ลองซ้ำ
+        self.assertEqual(get.call_count, 1)
+
+    def test_ensure_today_price_waits_until_price_takes_effect(self):
+        early = datetime.datetime.now().replace(hour=4, minute=30)
+        with mock.patch("stock.oil_price.requests.get") as get:
+            ensure_today_price(now=early)
+        get.assert_not_called()
+
+    @override_settings(MARKET_OIL_AUTO_FETCH=False)
+    def test_ensure_today_price_can_be_turned_off(self):
+        with mock.patch("stock.oil_price.requests.get") as get:
+            ensure_today_price(now=datetime.datetime.now().replace(hour=9))
+        get.assert_not_called()
 
 class PoSpendSummaryHtmlRulesTestCase(PoSpendSummaryTestCase):
     """กติกาเดียวกับหน้าต้นแบบ Mine PO Spend Dashboard (IT)"""
