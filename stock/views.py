@@ -45,7 +45,7 @@ from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
 from . import po_spend_settings
-from .oil_price import OilPriceError, fetch_today, product_name as oil_price_product_name
+from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
 from tablib import Dataset
 from django.db.models import Q
@@ -12654,6 +12654,7 @@ def getapiPoSpendSummaryAll(request, start_date, end_date):
     """ยอด PO สรุปตามบริษัท × เดือน × ประเภทค่าใช้จ่าย จำนวน PO น้ำมัน/ไม่ใช่น้ำมัน ช่วงมูลค่า
     และราคาน้ำมันตลาด ให้ Mine PO Spend Dashboard ดู stock/po_spend_summary.py
     """
+    ensure_today_price()  # สำรองงานตั้งเวลา: dashboard sync ทุกเช้าจึงได้ราคาของวันนั้นเสมอ
     try:
         return Response(collect_po_spend_summary(start_date, end_date))
     except ValueError:
@@ -15493,29 +15494,21 @@ def poSpendCategoryMap(request):
 @login_required(login_url='signIn')
 @_po_spend_only
 def poSpendOilPrice(request):
-    """ราคาน้ำมันตลาด (ดีเซล B7 บางจาก) เฉลี่ยรายเดือน: กรอก/แก้เอง หรือใช้ค่าเฉลี่ยจากราคาที่ดึงรายวัน"""
+    """ราคาน้ำมันตลาด (ดีเซล B7 บางจาก) รายวัน: รายการเดียว เพิ่ม/แก้/ลบ ราคาเดือนคำนวณจากราคารายวันเอง"""
     if request.method == "POST":
         action = request.POST.get("action")
+        back = None  # ปีที่จะกลับไปดูหลังบันทึก
         try:
-            if action == "save":
-                obj = po_spend_settings.save_manual_price(request.POST.get("month"), request.POST.get("price"))
-                messages.success(request, "บันทึกราคาเดือน {:%m/%Y} = {} บาท/ลิตร แล้ว".format(obj.month, obj.price))
-            elif action == "reset":
-                obj = po_spend_settings.reset_to_daily(request.POST.get("month"))
-                if obj:
-                    messages.success(request, "เดือน {:%m/%Y} กลับไปใช้ค่าเฉลี่ยจากราคารายวัน {} บาท/ลิตร ({} วัน)".format(obj.month, obj.price, obj.days))
-                else:
-                    messages.warning(request, "เดือนนี้ไม่มีราคารายวัน จึงลบราคาของเดือนนี้ออก")
-            elif action == "save_daily":
+            if action == "save_daily":
                 obj = po_spend_settings.save_daily_price(request.POST.get("day"), request.POST.get("price"))
+                back = obj.date
                 messages.success(request, "บันทึกราคาวันที่ {:%d/%m/%Y} = {} บาท/ลิตร แล้ว".format(obj.date, obj.price))
-                return redirect("{}?month={:%Y-%m}#daily".format(reverse("poSpendOilPrice"), obj.date))
             elif action == "delete_daily":
-                day = po_spend_settings.delete_daily_price(request.POST.get("day"))
-                messages.success(request, "ลบราคาวันที่ {:%d/%m/%Y} แล้ว".format(day))
-                return redirect("{}?month={:%Y-%m}#daily".format(reverse("poSpendOilPrice"), day))
+                back = po_spend_settings.delete_daily_price(request.POST.get("day"))
+                messages.success(request, "ลบราคาวันที่ {:%d/%m/%Y} แล้ว".format(back))
             elif action == "fetch":
                 day, price = fetch_today()
+                back = day
                 if MarketOilPriceDaily.objects.filter(date=day, is_manual=True).exists():
                     messages.warning(request, "วันที่ {:%d/%m/%Y} แก้ราคาเองไว้ ({} บาท/ลิตร) จึงไม่เขียนทับด้วยราคาจากบางจาก".format(day, price))
                 else:
@@ -15523,19 +15516,33 @@ def poSpendOilPrice(request):
         except po_spend_settings.PriceFormError as exc:
             messages.error(request, str(exc))
         except (requests.RequestException, OilPriceError):
-            messages.error(request, "ดึงราคาจากบางจากไม่สำเร็จ ลองใหม่ภายหลัง หรือกรอกราคาเอง")
+            messages.error(request, "ดึงราคาจากบางจากไม่สำเร็จ ลองใหม่ภายหลัง หรือเพิ่มราคาเอง")
+        if back:
+            # กลับไปที่เดือนที่กรองไว้ (ถ้ากรองอยู่) ให้เห็นแถวที่เพิ่งแก้
+            month_back = back.month if request.POST.get("filter_month") else ""
+            return redirect("{}?year={}&month={}".format(reverse("poSpendOilPrice"), back.year, month_back))
         return redirect("poSpendOilPrice")
 
-    rows = po_spend_settings.monthly_rows()
-    month = po_spend_settings.selected_month(request.GET.get("month"), rows)
+    ensure_today_price()  # ยังไม่มีราคาวันนี้ (งานตั้งเวลาพลาด) ดึงให้เลย
     today = datetime.date.today()
+    years = po_spend_settings.price_years(today)
+    try:
+        year = int(request.GET.get("year") or today.year)
+    except ValueError:
+        year = today.year
+    try:
+        month = int(request.GET.get("month") or 0)
+    except ValueError:
+        month = 0
+    month = month if 1 <= month <= 12 else None
     return render(request, "poSpend/oilPrice.html", {
-        "rows": rows,
-        "selected_month": month,
-        "daily_rows": po_spend_settings.daily_rows(month) if month else [],
-        # ช่องวันที่ของฟอร์มรายวัน: วันนี้ถ้าอยู่ในเดือนที่เลือก ไม่งั้นวันที่ 1 ของเดือนนั้น
-        "default_day": today if month and (today.year, today.month) == (month.year, month.month) else month,
-        "this_month": today.strftime("%Y-%m"),
+        "rows": po_spend_settings.daily_list(year, month),
+        "month": month,
+        "month_options": list(enumerate(po_spend_settings.TH_MONTHS, start=1)),
+        "months": po_spend_settings.month_averages(year),
+        "year": year,
+        "years": years if year in years else sorted(years + [year], reverse=True),
+        "today": today,
         "product_name": oil_price_product_name(),
         **_po_spend_menu("oil"),
     })

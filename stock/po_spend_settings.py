@@ -1,7 +1,7 @@
 """หน้าตั้งค่าของ Mine PO Spend Dashboard ในระบบ Stock (ไม่ต้องเข้า Django admin)
 
 - จับคู่กลุ่มสินค้า → ประเภทค่าใช้จ่าย
-- ราคาน้ำมันตลาดรายเดือน (ดีเซล B7) กรอก/แก้เอง หรือกลับไปใช้ค่าเฉลี่ยจากราคาที่ดึงรายวัน
+- ราคาน้ำมันตลาด (ดีเซล B7) รายวัน: ดู/เพิ่ม/แก้/ลบ ราคาเดือนคำนวณจากราคารายวันเอง
 
 ใช้ได้เฉพาะ superuser และกลุ่ม POSpend
 """
@@ -88,19 +88,12 @@ def save_mapping(post):
     )
 
 
-# ------------------------------------------------------- ราคาน้ำมันรายเดือน
+# ------------------------------------------------------- ราคาน้ำมันตลาด
+# หน้าเว็บจัดการแค่ราคารายวัน ราคาเดือน = ค่าเฉลี่ยของราคารายวันในเดือนนั้นเสมอ (คำนวณให้เอง)
 
 
 class PriceFormError(ValueError):
     pass
-
-
-def parse_month(value):
-    """'2026-11' (input type=month) -> date(2026, 11, 1)"""
-    try:
-        return datetime.datetime.strptime(value or '', '%Y-%m').date()
-    except ValueError as exc:
-        raise PriceFormError('เดือนไม่ถูกต้อง') from exc
 
 
 def parse_price(value):
@@ -113,62 +106,6 @@ def parse_price(value):
     return price
 
 
-def save_manual_price(month_value, price_value):
-    """กรอกราคาเฉลี่ยของเดือนเอง ติ๊ก "กรอกเอง" ให้ ระบบจะไม่คำนวณทับ"""
-    month = parse_month(month_value)
-    price = parse_price(price_value)
-    obj, _ = MarketOilPriceMonthly.objects.update_or_create(
-        month=month, defaults={'price': price, 'is_manual': True}
-    )
-    return obj
-
-
-def reset_to_daily(month_value):
-    """เลิกใช้ราคาที่กรอกเอง กลับไปใช้ค่าเฉลี่ยจากราคารายวัน (ไม่มีราคารายวันเลย = ลบเดือนนั้น)"""
-    month = parse_month(month_value)
-    MarketOilPriceMonthly.objects.filter(month=month).update(is_manual=False)
-    obj = recompute_month(month)
-    if obj is None or not MarketOilPriceDaily.objects.filter(date__year=month.year, date__month=month.month).exists():
-        MarketOilPriceMonthly.objects.filter(month=month).delete()
-        return None
-    return obj
-
-
-def monthly_rows(limit=24):
-    rows = list(MarketOilPriceMonthly.objects.order_by('-month')[:limit])
-    if not rows:
-        return rows
-    # ราคารายวันล่าสุดของแต่ละเดือน (เรียงตามวันที่ ตัวหลังทับตัวก่อน)
-    latest_daily = dict(
-        (d.date.replace(day=1), d)
-        for d in MarketOilPriceDaily.objects.filter(date__gte=rows[-1].month).order_by('date')
-    )
-    for row in rows:
-        row.latest_daily = latest_daily.get(row.month)
-    return rows
-
-
-def daily_rows(month):
-    """ราคารายวันของเดือนนั้น พร้อมส่วนต่างจากวันก่อนหน้า"""
-    rows = list(
-        MarketOilPriceDaily.objects.filter(date__year=month.year, date__month=month.month).order_by('date')
-    )
-    previous = MarketOilPriceDaily.objects.filter(date__lt=month).order_by('-date').first()
-    prev_price = previous.price if previous else None
-    for row in rows:
-        row.change = row.price - prev_price if prev_price is not None else None
-        prev_price = row.price
-    return rows
-
-
-def selected_month(value, rows):
-    """เดือนที่เลือกดูรายวัน (?month=YYYY-MM) ไม่ระบุ = เดือนล่าสุดในตาราง"""
-    try:
-        return parse_month(value)
-    except PriceFormError:
-        return rows[0].month if rows else None
-
-
 def parse_day(value):
     """'2026-11-27' (input type=date) -> date"""
     try:
@@ -177,27 +114,56 @@ def parse_day(value):
         raise PriceFormError('วันที่ไม่ถูกต้อง') from exc
 
 
+def price_years(today):
+    """ปีที่มีราคาน้ำมันตลาด (ใหม่สุดก่อน) อย่างน้อยมีปีปัจจุบัน"""
+    years = {today.year}
+    years.update(d.year for d in MarketOilPriceDaily.objects.dates('date', 'year'))
+    return sorted((y for y in years if y <= today.year), reverse=True)
+
+
+def daily_list(year, month=None):
+    """ราคารายวันของปี (หรือเฉพาะเดือนนั้น) ใหม่สุดก่อน พร้อมส่วนต่างจากวันก่อนหน้า"""
+    days = MarketOilPriceDaily.objects.filter(date__year=year)
+    start = datetime.date(year, 1, 1)
+    if month:
+        days = days.filter(date__month=month)
+        start = datetime.date(year, month, 1)
+    rows = list(days.order_by('date'))
+    previous = MarketOilPriceDaily.objects.filter(date__lt=start).order_by('-date').first()
+    prev_price = previous.price if previous else None
+    for row in rows:
+        row.change = row.price - prev_price if prev_price is not None else None
+        prev_price = row.price
+    return rows[::-1]
+
+
+TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+
+
+def month_averages(year):
+    """ราคาเฉลี่ยรายเดือนของปีที่ Dashboard ใช้ (อ่านอย่างเดียว) พร้อมชื่อเดือนไทย เช่น พ.ย. 69"""
+    rows = list(MarketOilPriceMonthly.objects.filter(month__year=year).order_by('month'))
+    for row in rows:
+        row.label = '{} {}'.format(TH_MONTHS[row.month.month - 1], str(row.month.year + 543)[-2:])
+    return rows
+
+
 def save_daily_price(day_value, price_value):
-    """แก้ราคาของวันที่ดึงมา หรือเพิ่มวันที่ดึงไม่สำเร็จ ติด "แก้เอง" ระบบดึงอัตโนมัติจะไม่เขียนทับ
-    แล้วคำนวณค่าเฉลี่ยของเดือนใหม่ (ถ้าเดือนนั้นไม่ได้กรอกราคาเฉลี่ยเอง)"""
+    """เพิ่มหรือแก้ราคาของวันนั้น ติด "แก้เอง" ระบบดึงอัตโนมัติจะไม่เขียนทับ แล้วคำนวณราคาเดือนใหม่"""
     day = parse_day(day_value)
     price = parse_price(price_value)
     obj, _ = MarketOilPriceDaily.objects.update_or_create(
         date=day, defaults={'price': price, 'product_name': product_name(), 'is_manual': True}
     )
-    recompute_month(day)
+    recompute_month(day, force=True)
     return obj
 
 
 def delete_daily_price(day_value):
-    """ลบราคาของวันที่ผิด แล้วคำนวณค่าเฉลี่ยของเดือนใหม่ ไม่เหลือวันไหนเลย = ลบค่าเฉลี่ยที่มาจากรายวันด้วย"""
+    """ลบราคาของวันนั้น แล้วคำนวณราคาเดือนใหม่ (ไม่เหลือวันไหนเลย = เดือนนั้นไม่มีราคา)"""
     day = parse_day(day_value)
     deleted, _ = MarketOilPriceDaily.objects.filter(date=day).delete()
     if not deleted:
         raise PriceFormError('ไม่พบราคาของวันที่ {:%d/%m/%Y}'.format(day))
-    month = day.replace(day=1)
-    if MarketOilPriceDaily.objects.filter(date__year=month.year, date__month=month.month).exists():
-        recompute_month(day)
-    else:
-        MarketOilPriceMonthly.objects.filter(month=month, is_manual=False).delete()
+    recompute_month(day, force=True)
     return day
