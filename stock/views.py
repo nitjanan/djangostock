@@ -15634,3 +15634,35 @@ def pushUnsubscribe(request):
 
     PushSubscription.objects.filter(endpoint=endpoint, user=request.user).delete()
     return JsonResponse({'ok': True})
+
+
+@login_required
+@require_http_methods(['POST'])
+def pushPreference(request):
+    """อ่านหรือตั้งค่าโหมด badge สดของอุปกรณ์เครื่องนี้
+
+    รับ {"endpoint": ...} เพื่ออ่านค่าปัจจุบัน หรือ
+    {"endpoint": ..., "frequent_badge": true/false} เพื่อเปลี่ยนค่า
+
+    ระบุอุปกรณ์ด้วย endpoint เพราะผู้ใช้คนเดียวมีได้หลายเครื่อง และแต่ละเครื่อง
+    ตั้งค่าแบนเนอร์ใน OS แยกกัน กรองด้วย user ด้วยเสมอ กันคนอื่นแก้เครื่องที่ไม่ใช่ของตัวเอง
+    """
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+        endpoint = data['endpoint']
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JsonResponse({'ok': False, 'error': 'invalid payload'}, status=400)
+
+    sub = PushSubscription.objects.filter(endpoint=endpoint, user=request.user).first()
+    if sub is None:
+        return JsonResponse({'ok': False, 'error': 'not subscribed'}, status=404)
+
+    if 'frequent_badge' in data:
+        value = data['frequent_badge']
+        if not isinstance(value, bool):
+            return JsonResponse({'ok': False, 'error': 'frequent_badge must be boolean'}, status=400)
+        if sub.frequent_badge != value:
+            sub.frequent_badge = value
+            sub.save(update_fields=['frequent_badge', 'update'])
+
+    return JsonResponse({'ok': True, 'frequent_badge': sub.frequent_badge})

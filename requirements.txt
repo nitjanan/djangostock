@@ -5,6 +5,10 @@
 # Core framework / deployment
 Django==4.2.29
 gunicorn==23.0.0                  # Procfile: web process (20.1.0 มีช่องโหว่ HTTP request smuggling)
+<<<<<<< HEAD
+=======
+waitress==3.0.2                   # deploy/serve.py -- WSGI server บน Windows (gunicorn ใช้บน Windows ไม่ได้)
+>>>>>>> 149e617 (เพิ่มปุ่มเปิดการแจ้งเตือน อัปเดตภายใน 1 นาทีเมื่อมีรายการเปลี่ยน ค่าเริ่มต้นเป็นทุก 4 ชั่วโมง)
 whitenoise==5.3.0                 # MIDDLEWARE + STATICFILES_STORAGE
 dj-database-url==0.5.0            # imported in djangostock/settings.py
 python-dotenv==1.2.1              # load_dotenv() in djangostock/settings.py
@@ -45,6 +49,10 @@ segno==1.6.1                      # stock/models.py
 # Scheduling / dates
 APScheduler==3.11.0               # stock/views.py BackgroundScheduler
 python-dateutil==2.8.2            # stock/views.py rrule
+
+# Web Push / App Badge
+pywebpush==2.1.2                  # stock/management/commands/send_badge_push.py
+cryptography==50.0.1              # stock/management/commands/generate_vapid_keys.py
 pytz==2021.1                      # stock/models.py, views.py
 
 # ---------------------------------------------------------------------------
@@ -83,5 +91,21 @@ importlib-metadata==6.8.0         # APScheduler (py<3.10)
 zipp==3.17.0                      # importlib-metadata
 colorama==0.4.4                   # click/console output on Windows
 packaging==26.3                   # gunicorn
+<<<<<<< HEAD
 waitress==3.0.2                   # WSGI server สำหรับ Windows (แทน gunicorn)
 pywebpush==2.1.2                  # Web Push (badge ตอนปิดแอป)
+=======
+py-vapid==1.9.4                   # pywebpush
+http-ece==1.2.1                   # pywebpush
+aiohttp==3.13.5                   # pywebpush
+aiohappyeyeballs==2.6.1           # aiohttp
+aiosignal==1.4.0                  # aiohttp
+async-timeout==5.0.1              # aiohttp (py<3.11)
+attrs==26.1.0                     # aiohttp
+frozenlist==1.8.0                 # aiohttp, aiosignal
+multidict==6.7.1                  # aiohttp, yarl
+propcache==0.4.1                  # aiohttp, yarl
+yarl==1.22.0                      # aiohttp
+cffi==2.0.0                       # cryptography
+pycparser==2.23                   # cffi
+>>>>>>> 149e617 (เพิ่มปุ่มเปิดการแจ้งเตือน อัปเดตภายใน 1 นาทีเมื่อมีรายการเปลี่ยน ค่าเริ่มต้นเป็นทุก 4 ชั่วโมง)

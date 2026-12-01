@@ -1,6 +1,7 @@
 """ส่ง Web Push อัปเดต badge ให้ผู้ใช้ที่มีงานใหม่เข้ามา
 
-ตั้งให้ Windows Task Scheduler เรียกทุก 5 นาที:
+ถูกเรียกอัตโนมัติทุก PUSH_AUTO_INTERVAL_MINUTES นาทีโดยเธรดใน stock/apps.py
+หรือเรียกเองได้:
     python manage.py send_badge_push
 
 ตัวเลือก:
@@ -10,8 +11,9 @@
 นโยบายการส่ง -- แยก "badge" ออกจาก "แบนเนอร์" ชัดเจน:
 
   badge (ตัวเลขบนไอคอน)
-    ส่งทุกครั้งที่ตัวเลขเปลี่ยน ไม่ว่าเพิ่มหรือลด และไม่จำกัดเวลา
-    เพื่อให้เลขบนไอคอนตรงกับข้อมูลจริงเสมอ
+    เครื่องที่เปิดโหมด badge สด (frequent_badge) ส่งทุกครั้งที่ตัวเลขเปลี่ยน
+    ไม่ว่าเพิ่มหรือลด และไม่จำกัดเวลา เครื่องที่ไม่ได้เปิด (ค่าเริ่มต้น)
+    ได้ badge ใหม่พร้อมแบนเนอร์ในรอบ 4 ชั่วโมงเท่านั้น
 
   แบนเนอร์ (สิ่งที่ผู้ใช้เห็นและรบกวน)
     แสดงได้อย่างมากทุก PUSH_BANNER_INTERVAL_HOURS ชั่วโมง
@@ -74,23 +76,36 @@ class Command(BaseCommand):
             if not sub.user.is_active:
                 continue
 
+            # ถึงเวลาแบนเนอร์ของเครื่องนี้หรือยัง
+            notify = force or (
+                in_banner_hours
+                and (sub.last_banner_at is None or (now - sub.last_banner_at) >= banner_gap)
+            )
+
+            # เครื่องที่ไม่ได้เปิดโหมด badge สด (ค่าเริ่มต้น) รับ push เฉพาะรอบแบนเนอร์
+            # เพราะทุก push บน iOS โผล่เป็นแบนเนอร์เสมอ ถ้าส่งทุกครั้งที่เลขเปลี่ยน
+            # ผู้ใช้ที่ยังไม่ได้ปิดแบนเนอร์ในเครื่องจะโดนเด้งทั้งวัน
+            # เช็คก่อนนับ count เพื่อไม่ต้องรัน query หลักร้อยให้เครื่องที่ยังไม่ถึงรอบ
+            if not sub.frequent_badge and not notify:
+                skipped += 1
+                continue
+
             if sub.user_id not in count_cache:
                 count_cache[sub.user_id] = self._count_for_user(sub.user)
             count = count_cache[sub.user_id]
 
             # ไม่มีอะไรเปลี่ยน ก็ไม่ต้องรบกวนอุปกรณ์
             if count == sub.last_pushed_count:
+                if notify and not force and not sub.frequent_badge and not dry_run:
+                    # ถึงรอบแล้วแต่ไม่มีอะไรใหม่ นับว่ารอบนี้ตรวจแล้ว เลื่อนไปรอบหน้า
+                    # ถ้าไม่ทำ เครื่องนี้จะถูกนับ count ใหม่ทุกนาทีจนกว่าเลขจะเปลี่ยน
+                    sub.last_banner_at = now
+                    sub.save(update_fields=['last_banner_at'])
                 skipped += 1
                 continue
 
-            # ถึงเวลาที่ควรแจ้งเตือนหรือยัง
-            notify = force or (
-                in_banner_hours
-                and (sub.last_banner_at is None or (now - sub.last_banner_at) >= banner_gap)
-            )
-
-            # ไม่ถึงเวลาแบนเนอร์ก็ยังส่ง -- แต่ส่งแบบเงียบเพื่ออัปเดต badge อย่างเดียว
-            # ให้เลขบนไอคอนตรงกับข้อมูลตลอดแม้แอปปิดอยู่
+            # เครื่องโหมด badge สดที่ยังไม่ถึงรอบแบนเนอร์ ส่งแบบเงียบ
+            # (notify=False) เพื่ออัปเดต badge อย่างเดียว
 
             if dry_run:
                 self.stdout.write('[dry-run] %s: %d -> %d (%s)'

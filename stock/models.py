@@ -2469,6 +2469,12 @@ class PushSubscription(models.Model):
     # badge ตรงเสมอ) แต่แบนเนอร์ต้องโผล่นาน ๆ ครั้งตาม PUSH_BANNER_INTERVAL_HOURS
     last_banner_at = models.DateTimeField(blank=True, null=True, verbose_name="เวลาที่แสดงแบนเนอร์ครั้งล่าสุด")
 
+    # โหมด badge สด: ผู้ใช้ยืนยันว่าปิด "แบนเนอร์" ของแอปนี้ในตั้งค่าเครื่องแล้ว
+    # จึง push ได้ทุกครั้งที่ตัวเลขเปลี่ยนโดยไม่รบกวน ค่าเริ่มต้นปิดไว้ เพราะ
+    # เซิร์ฟเวอร์ไม่มีทางรู้เองว่าเครื่องไหนปิดแบนเนอร์แล้ว ถ้าเปิดให้ทุกเครื่อง
+    # คนที่ไม่ได้ตั้งค่าจะโดนแบนเนอร์เด้งทุกนาที (iOS บังคับให้ทุก push แสดงผล)
+    frequent_badge = models.BooleanField(default=False, verbose_name="อัปเดต badge ทุกครั้งที่ตัวเลขเปลี่ยน")
+
     created = models.DateTimeField(default=timezone.now, verbose_name="วันที่สมัคร")
     update = models.DateTimeField(auto_now=True)
 

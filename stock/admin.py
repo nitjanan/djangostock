@@ -652,9 +652,9 @@ class PushSubscriptionAdmin(admin.ModelAdmin):
     ใช้หน้านี้เพื่อดูสถานะกับลบ subscription ที่ไม่ต้องการเท่านั้น
     """
 
-    list_display = ['id', 'user', 'short_endpoint', 'last_pushed_count',
+    list_display = ['id', 'user', 'short_endpoint', 'frequent_badge', 'last_pushed_count',
                     'last_pushed_at', 'short_user_agent', 'created']
-    list_filter = ['created', 'last_pushed_at']
+    list_filter = ['frequent_badge', 'created', 'last_pushed_at']
     search_fields = ['user__username', 'user__first_name', 'user__last_name', 'endpoint']
     autocomplete_fields = ['user']
     readonly_fields = ['endpoint', 'p256dh', 'auth', 'user_agent',

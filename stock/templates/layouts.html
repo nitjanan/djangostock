@@ -433,6 +433,9 @@
                         if (data.count !== lastCount) {
                             lastCount = data.count;
                             setBrowserNotificationBadge(data.count);
+                            // แจ้งส่วนอื่นของหน้าว่ามีรายการเปลี่ยน (หน้าอนุมัติใช้รีเฟรชตัวเอง)
+                            document.dispatchEvent(new CustomEvent('notification-count-changed',
+                                                                   { detail: data.count }));
                         }
                     })
                     .catch(function () { /* เน็ตหลุดชั่วคราว รอบหน้าค่อยลองใหม่ */ })
@@ -458,6 +461,63 @@
             });
 
             if (!document.hidden) start();
+        })();
+
+        // ---------------------------------------------------
+        // รีเฟรชหน้าแรกของผู้อนุมัติ (firstPage.html) อัตโนมัติ
+        //
+        // หน้าที่มี data-auto-refresh (หน้าแรกที่แสดงรายการรออนุมัติ) มักถูกเปิดค้างไว้ หรือถูก iOS
+        // พักไว้ตอนสลับแอป แล้วกลับมาแสดงหน้าเก่าที่ค้าง รายการที่คนอื่นอนุมัติไปแล้ว
+        // หรือรายการใหม่จึงไม่โผล่ จะรีโหลดเมื่อ:
+        //   1. ตัวเลขแจ้งเตือนเปลี่ยน (จาก poll ทุก 1 นาทีด้านบน)
+        //   2. กลับมาที่หน้าหลังจากออกไปนานกว่า 30 วินาที หรือกลับมาจากปุ่ม back
+        //   3. เปิดค้างไว้ครบ 5 นาที -- กันกรณีรายการเปลี่ยนแต่ตัวเลขรวมเท่าเดิม
+        // จะไม่รีโหลดระหว่างที่ผู้ใช้กำลังพิมพ์หรือเปิด dialog อยู่ รอจนว่างก่อน
+        // ---------------------------------------------------
+        (function () {
+            if (!document.querySelector('[data-auto-refresh]')) return;
+
+            const MAX_AGE_MS = 5 * 60 * 1000;
+            const AWAY_MS = 30 * 1000;
+            const loadedAt = Date.now();
+            let hiddenAt = null;
+            let pending = false;
+
+            function isBusy() {
+                const el = document.activeElement;
+                if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
+                if (el && el.isContentEditable) return true;
+                if (document.querySelector('.modal.show, .select2-container--open')) return true;
+                return false;
+            }
+
+            function reloadWhenIdle() {
+                if (document.hidden) { pending = true; return; }
+                if (isBusy()) { pending = true; return; }
+                // reload() คง URL เดิมไว้ ตัวกรองและเลขหน้าที่เลือกไว้จึงไม่หาย
+                window.location.reload();
+            }
+
+            document.addEventListener('notification-count-changed', reloadWhenIdle);
+
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) { hiddenAt = Date.now(); return; }
+                if (pending || (hiddenAt !== null && Date.now() - hiddenAt >= AWAY_MS)) {
+                    reloadWhenIdle();
+                }
+                hiddenAt = null;
+            });
+
+            // กลับมาจากปุ่ม back -- Safari คืนหน้าเก่าจาก cache ทั้งหน้า
+            window.addEventListener('pageshow', function (e) {
+                if (e.persisted) window.location.reload();
+            });
+
+            // เช็คทุก 15 วินาที: ครบอายุหรือมีรีโหลดค้างไว้ และผู้ใช้ว่างแล้วหรือยัง
+            setInterval(function () {
+                if (document.hidden) return;
+                if (pending || Date.now() - loadedAt >= MAX_AGE_MS) reloadWhenIdle();
+            }, 15000);
         })();
 
         // ผู้ใช้ที่เคยอนุญาตไว้แล้ว -- ต่อ subscription ให้อัตโนมัติ

@@ -14,6 +14,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.contrib.auth.decorators import login_required
 from django.urls import path, re_path
 from django.views.static import serve as static_serve
 from django.views.generic import RedirectView, TemplateView
@@ -35,6 +36,9 @@ urlpatterns = [
     path('sw.js', TemplateView.as_view(template_name='sw.js', content_type='application/javascript'), name='service_worker'),
     # หน้าตรวจสอบเงื่อนไข App Badge บนเครื่องจริง (เปิดจากไอคอนบนหน้าจอโฮม)
     path('badge-debug/', TemplateView.as_view(template_name='badgeDebug.html'), name='badge_debug'),
+    # หน้าตั้งค่าแจ้งเตือน ใช้ template เดียวกับหน้า diagnostic แต่ต้องล็อกอิน
+    # เพราะสวิตช์ผูกกับ subscription ของผู้ใช้
+    path('notification-settings/', login_required(TemplateView.as_view(template_name='badgeDebug.html')), name='notificationSettings'),
     path('',views.index,name="home"),
     path('category/<slug:category_slug>',views.index,name="product_by_category"), # category/fashion ส่งค่า slug ไปด้วยเพื่อกำหมวดหมู่สินค้า และตั้งชื่อเราท์ name = xxx
     path('product/<slug:category_slug>/<slug:product_slug>',views.productPage,name="productDetail"), # product/fashion/shoes
@@ -300,6 +304,7 @@ urlpatterns = [
     path('api/notification-badge/', views.notificationBadgeCount, name='notificationBadgeCount'),
     path('api/push/subscribe/', views.pushSubscribe, name='pushSubscribe'),
     path('api/push/unsubscribe/', views.pushUnsubscribe, name='pushUnsubscribe'),
+    path('api/push/preference/', views.pushPreference, name='pushPreference'),
 
     path('car/api/',views.apiOverviewCar,name="apiOverviewCar"),
     path('car/api/all/',views.allCar,name="allCar"),
