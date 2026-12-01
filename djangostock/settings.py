@@ -23,6 +23,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # (ค่าที่ตั้งใน environment ของเครื่องอยู่แล้ว เช่นบน server ยังใช้ค่านั้นก่อน ไม่โดน .env ทับ)
 load_dotenv(BASE_DIR / ".env")
 
+# รองรับ djangostock/.env ด้วย (ตำแหน่งที่ใช้บนเครื่อง server) -- load_dotenv ไม่เขียนทับค่าที่ตั้งไว้แล้ว
+# ถ้ามีคีย์ซ้ำ ค่าจาก .env ที่ root ของโปรเจคจะชนะ
+load_dotenv(BASE_DIR / "djangostock" / ".env")
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
