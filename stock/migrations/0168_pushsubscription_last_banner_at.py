@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('stock', '0147_pushsubscription'),
+        ('stock', '0167_pushsubscription'),
     ]
 
     operations = [

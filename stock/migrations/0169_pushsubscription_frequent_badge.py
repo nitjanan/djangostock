@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('stock', '0148_pushsubscription_last_banner_at'),
+        ('stock', '0168_pushsubscription_last_banner_at'),
     ]
 
     operations = [
