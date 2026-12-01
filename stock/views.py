@@ -15467,7 +15467,8 @@ def _po_spend_menu(active):
 @_po_spend_only
 def poSpendCategoryMap(request):
     """จับคู่กลุ่มสินค้า → ประเภทค่าใช้จ่าย ที่ Mine PO Spend Dashboard ใช้แยกยอด PO"""
-    show = request.GET.get("show") if request.GET.get("show") == "unmapped" else "all"
+    # ใช้ค่าคงที่ ไม่เอาค่าจาก request ไปต่อ URL ที่ redirect (CodeQL py/url-redirection)
+    show = "unmapped" if request.GET.get("show") == "unmapped" else "all"
     if request.method == "POST":
         changed = po_spend_settings.save_mapping(request.POST)
         messages.success(request, "บันทึกการจับคู่แล้ว เปลี่ยน {} กลุ่ม".format(changed))
