@@ -43,6 +43,10 @@ from .exp_car import maintenance_cars, resolve_exp_car
 from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
+from .po_spend_summary import collect_po_spend_summary
+from . import po_spend_settings
+from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
+from stock.models import MarketOilPriceDaily, PoSpendType
 from tablib import Dataset
 from django.db.models import Q
 from django.core.cache import cache
@@ -12644,6 +12648,19 @@ def getapiCarlogJobsAll(request, start_date, end_date):
     return Response(collect_carlog_jobs(start_date, end_date))
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def getapiPoSpendSummaryAll(request, start_date, end_date):
+    """ยอด PO สรุปตามบริษัท × เดือน × ประเภทค่าใช้จ่าย จำนวน PO น้ำมัน/ไม่ใช่น้ำมัน ช่วงมูลค่า
+    และราคาน้ำมันตลาด ให้ Mine PO Spend Dashboard ดู stock/po_spend_summary.py
+    """
+    ensure_today_price()  # สำรองงานตั้งเวลา: dashboard sync ทุกเช้าจึงได้ราคาของวันนั้นเสมอ
+    try:
+        return Response(collect_po_spend_summary(start_date, end_date))
+    except ValueError:
+        return Response({'detail': 'วันที่ต้องเป็นรูปแบบ YYYY-MM-DD'}, status=400)
+
+
 def query_exp_car_type(start_date, end_date, b_com):
     sql = f"""
         SELECT 
@@ -15422,3 +15439,111 @@ def test_tomtom_view(request, lat, lng):
     results = fetch_vendors_from_tomtom(lat_f, lng_f, radius=radius, keyword=keyword, category_ids=category_ids)
 
     return JsonResponse({"count": len(results), "results": results}, json_dumps_params={"ensure_ascii": False})
+
+
+##############################################################################
+# ตั้งค่า Mine PO Spend Dashboard (จับคู่กลุ่มสินค้า / ราคาน้ำมันตลาด) ดู stock/po_spend_settings.py
+##############################################################################
+
+def _po_spend_only(view):
+    """เฉพาะ superuser และกลุ่ม POSpend"""
+    from functools import wraps
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not po_spend_settings.can_manage_po_spend(request.user):
+            messages.error(request, "หน้านี้สำหรับผู้ดูแล Dashboard PO (กลุ่ม POSpend) เท่านั้น")
+            return redirect("home")
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+def _po_spend_menu(active):
+    """ไฮไลต์เมนูย่อยของ "Dashboard PO" ใน sidebar (map / oil) และกางเมนูค้างไว้"""
+    return {f"pos_{active}_page": "tab-active", "pos_show": "show"}
+
+
+@login_required(login_url='signIn')
+@_po_spend_only
+def poSpendCategoryMap(request):
+    """จับคู่กลุ่มสินค้า → ประเภทค่าใช้จ่าย ที่ Mine PO Spend Dashboard ใช้แยกยอด PO"""
+    # ใช้ค่าคงที่ ไม่เอาค่าจาก request ไปต่อ URL ที่ redirect (CodeQL py/url-redirection)
+    show = "unmapped" if request.GET.get("show") == "unmapped" else "all"
+    if request.method == "POST":
+        changed = po_spend_settings.save_mapping(request.POST)
+        messages.success(request, "บันทึกการจับคู่แล้ว เปลี่ยน {} กลุ่ม".format(changed))
+        return redirect("{}?show={}".format(reverse("poSpendCategoryMap"), show))
+
+    rows = po_spend_settings.mapping_rows()
+    types = list(PoSpendType.objects.order_by("sort_order", "id"))
+    counts = {t.id: 0 for t in types}
+    for row in rows:
+        if row.spend_type_id:
+            counts[row.spend_type_id] += 1
+    unmapped = sum(1 for row in rows if not row.spend_type_id)
+    return render(request, "poSpend/categoryMap.html", {
+        "rows": [r for r in rows if show == "all" or not r.spend_type_id],
+        "prefix_rows": [r for r in po_spend_settings.prefix_rows() if show == "all" or not r.spend_type_id],
+        "types": [{"obj": t, "count": counts[t.id]} for t in types],
+        "unmapped": unmapped,
+        "total": len(rows),
+        "show": show,
+        **_po_spend_menu("map"),
+    })
+
+
+@login_required(login_url='signIn')
+@_po_spend_only
+def poSpendOilPrice(request):
+    """ราคาน้ำมันตลาด (ดีเซล B7 บางจาก) รายวัน: รายการเดียว เพิ่ม/แก้/ลบ ราคาเดือนคำนวณจากราคารายวันเอง"""
+    if request.method == "POST":
+        action = request.POST.get("action")
+        back = None  # ปีที่จะกลับไปดูหลังบันทึก
+        try:
+            if action == "save_daily":
+                obj = po_spend_settings.save_daily_price(request.POST.get("day"), request.POST.get("price"))
+                back = obj.date
+                messages.success(request, "บันทึกราคาวันที่ {:%d/%m/%Y} = {} บาท/ลิตร แล้ว".format(obj.date, obj.price))
+            elif action == "delete_daily":
+                back = po_spend_settings.delete_daily_price(request.POST.get("day"))
+                messages.success(request, "ลบราคาวันที่ {:%d/%m/%Y} แล้ว".format(back))
+            elif action == "fetch":
+                day, price = fetch_today()
+                back = day
+                if MarketOilPriceDaily.objects.filter(date=day, is_manual=True).exists():
+                    messages.warning(request, "วันที่ {:%d/%m/%Y} แก้ราคาเองไว้ ({} บาท/ลิตร) จึงไม่เขียนทับด้วยราคาจากบางจาก".format(day, price))
+                else:
+                    messages.success(request, "ดึงราคาวันที่ {:%d/%m/%Y} ได้ {} บาท/ลิตร".format(day, price))
+        except po_spend_settings.PriceFormError as exc:
+            messages.error(request, str(exc))
+        except (requests.RequestException, OilPriceError):
+            messages.error(request, "ดึงราคาจากบางจากไม่สำเร็จ ลองใหม่ภายหลัง หรือเพิ่มราคาเอง")
+        if back:
+            # กลับไปที่เดือนที่กรองไว้ (ถ้ากรองอยู่) ให้เห็นแถวที่เพิ่งแก้
+            month_back = back.month if request.POST.get("filter_month") else ""
+            return redirect("{}?year={}&month={}".format(reverse("poSpendOilPrice"), back.year, month_back))
+        return redirect("poSpendOilPrice")
+
+    ensure_today_price()  # ยังไม่มีราคาวันนี้ (งานตั้งเวลาพลาด) ดึงให้เลย
+    today = datetime.date.today()
+    years = po_spend_settings.price_years(today)
+    try:
+        year = int(request.GET.get("year") or today.year)
+    except ValueError:
+        year = today.year
+    try:
+        month = int(request.GET.get("month") or 0)
+    except ValueError:
+        month = 0
+    month = month if 1 <= month <= 12 else None
+    return render(request, "poSpend/oilPrice.html", {
+        "rows": po_spend_settings.daily_list(year, month),
+        "month": month,
+        "month_options": list(enumerate(po_spend_settings.TH_MONTHS, start=1)),
+        "months": po_spend_settings.month_averages(year),
+        "year": year,
+        "years": years if year in years else sorted(years + [year], reverse=True),
+        "today": today,
+        "product_name": oil_price_product_name(),
+        **_po_spend_menu("oil"),
+    })
