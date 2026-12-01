@@ -42,7 +42,7 @@ from .unmatched_cars import collect_unmatched
 from .exp_car import maintenance_cars, resolve_exp_car
 from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
-from .carlog_jobs import collect_carlog_jobs
+from .carlog_jobs import collect_carlog_jobs, collect_last_miles
 from tablib import Dataset
 from django.db.models import Q
 from django.core.cache import cache
@@ -12642,6 +12642,13 @@ def getapiCarlogJobsAll(request, start_date, end_date):
     จากบันทึกการใช้รถ ให้ fleet dashboard ดู stock/carlog_jobs.py
     """
     return Response(collect_carlog_jobs(start_date, end_date))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def getapiCarlogLastMileAll(request):
+    """เลขไมล์ล่าสุดของรถแต่ละคัน จากบันทึกการใช้รถ ให้ fleet dashboard ดู stock/carlog_jobs.py"""
+    return Response(collect_last_miles())
 
 
 def query_exp_car_type(start_date, end_date, b_com):

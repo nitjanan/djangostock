@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from stock.carlog_jobs import collect_carlog_jobs
+from stock.carlog_jobs import collect_carlog_jobs, collect_last_miles
 from stock.models import (
     BaseAddress,
     BaseBranchCompany,
@@ -82,3 +82,28 @@ class CarlogJobsApiTestCase(TestCase):
         response = client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
+
+
+class CollectLastMilesTestCase(TestCase):
+    setUpTestData = CollectCarlogJobsTestCase.__dict__["setUpTestData"]
+    log = CollectCarlogJobsTestCase.log
+
+    def test_latest_log_with_a_mile_per_car(self):
+        self.log(10, mile_end=Decimal("1000"))
+        self.log(18, mile_end_job1=Decimal("1500"), mile_end_job2=Decimal("1520"))
+        self.log(20)  # ใบล่าสุดไม่ได้กรอกเลขไมล์ ข้ามไป
+        cancelled = self.log(25, mile_end=Decimal("9999"))
+        cancelled.is_cancel = True
+        cancelled.save()
+
+        self.assertEqual(
+            collect_last_miles(),
+            [{"car_id": self.car.id, "branch_company": "1", "date": "2026-11-18", "mile": 1520.0}],
+        )
+
+    def test_api_requires_login(self):
+        url = reverse("getapiCarlogLastMileAll")
+        client = APIClient()
+        self.assertIn(client.get(url).status_code, (401, 403))
+        client.force_authenticate(User.objects.create_user("api", password="pw"))
+        self.assertEqual(client.get(url).json(), [])

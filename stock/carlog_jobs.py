@@ -11,6 +11,8 @@
 from collections import defaultdict
 from datetime import datetime
 
+from django.db.models import Q
+
 from stock.models import CarLogbook
 
 JOB_SLOTS = range(1, 7)
@@ -97,4 +99,39 @@ def collect_carlog_jobs(start_date, end_date):
             }
         )
     result.sort(key=lambda r: (r["year"], r["month"], str(r["branch_company"]), r["car_id"]))
+    return result
+
+
+MILE_FIELDS = ["mile_end"] + [f"mile_end_job{n}" for n in JOB_SLOTS]
+
+
+def collect_last_miles():
+    """เลขไมล์ล่าสุดของรถแต่ละคัน จากใบบันทึกการใช้รถใบล่าสุดที่กรอกเลขไมล์ไว้
+
+    เลขไมล์ของใบ = เลขไมล์สิ้นสุดที่มากที่สุดในใบ (หัวใบหรืองานที่ 1-6)
+    ไม่นับใบที่ยกเลิกและใบที่ไม่ได้ระบุรถ (เครื่องจักรกรอกเป็นเลขชั่วโมงในช่องเดียวกัน)
+    """
+    has_mile = Q()
+    for f in MILE_FIELDS:
+        has_mile |= Q(**{f"{f}__gt": 0})
+    rows = (
+        CarLogbook.objects.filter(has_mile, is_cancel=False, car__isnull=False)
+        .values("id", "car_id", "branch_company_id", "created", *MILE_FIELDS)
+        .order_by("car_id", "-created", "-id")
+    )
+
+    result = []
+    last_car = None
+    for row in rows.iterator():
+        if row["car_id"] == last_car:
+            continue
+        last_car = row["car_id"]
+        result.append(
+            {
+                "car_id": row["car_id"],
+                "branch_company": row["branch_company_id"],
+                "date": row["created"].isoformat(),
+                "mile": float(max(row[f] for f in MILE_FIELDS if row[f] and row[f] > 0)),
+            }
+        )
     return result
