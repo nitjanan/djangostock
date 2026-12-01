@@ -41,6 +41,12 @@ def bangchak_payload(oils):
     return [{"OilList": json.dumps([{"OilName": n, "PriceToday": p} for n, p in oils])}]
 
 
+def clear_seeded_oil_prices():
+    """migration 0167 ใส่ราคาย้อนหลังปี 2026 ไว้ เทสต์ราคาน้ำมันเริ่มจากตารางว่าง (rollback หลังจบแต่ละเทสต์)"""
+    MarketOilPriceDaily.objects.all().delete()
+    MarketOilPriceMonthly.objects.all().delete()
+
+
 @override_settings(MARKET_OIL_AUTO_FETCH=False)
 class PoSpendSummaryTestCase(TestCase):
     @classmethod
@@ -172,6 +178,9 @@ class PoSpendSummaryTestCase(TestCase):
 
 
 class MarketOilPriceTestCase(TestCase):
+    def setUp(self):
+        clear_seeded_oil_prices()
+
     def test_parse_today_price_by_product_name(self):
         payload = bangchak_payload([("ดีเซล B20", 32.9), ("ไฮดีเซล S", 39.34)])
         self.assertEqual(parse_today_price(payload, "ไฮดีเซล S"), Decimal("39.34"))
@@ -276,3 +285,23 @@ class PoSpendSummaryHtmlRulesTestCase(PoSpendSummaryTestCase):
         result = collect_po_spend_summary(START, END)
 
         self.assertEqual(result["machines"], [{"company": "S1", "month": "2026-04", "count": 1}])
+
+
+class SeedOilPrice2026TestCase(TestCase):
+    """migration 0167: ราคา B7 ย้อนหลังปี 2026 จากหน้าประวัติราคาของบางจาก"""
+
+    def test_monthly_averages_match_reference_html_and_keep_existing_days(self):
+        import importlib
+
+        from django.apps import apps
+
+        clear_seeded_oil_prices()
+        MarketOilPriceDaily.objects.create(date=datetime.date(2026, 2, 1), product_name="x", price="99.00", is_manual=True)
+        importlib.import_module("stock.migrations.0167_seed_market_oil_price_2026").seed(apps, None)
+
+        self.assertEqual(MarketOilPriceDaily.objects.get(date=datetime.date(2026, 2, 1)).price, Decimal("99.00"))
+        self.assertEqual(MarketOilPriceDaily.objects.filter(date__year=2026).count(), 330)
+        months = {m.month.month: m.price for m in MarketOilPriceMonthly.objects.filter(month__year=2026)}
+        expected = {1: "29.94", 3: "32.10", 4: "44.13", 5: "41.13", 6: "39.25", 7: "36.05", 8: "37.59", 9: "40.26"}
+        for month, price in expected.items():
+            self.assertEqual(months[month], Decimal(price), month)
