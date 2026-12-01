@@ -8,9 +8,12 @@ import django.utils.timezone
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0167_pushsubscription ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0167_pushsubscription')]
+
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ('stock', '0166_seed_po_spend_category_map'),
+        ('stock', '0168_seed_po_spend_category_map'),
     ]
 
     operations = [

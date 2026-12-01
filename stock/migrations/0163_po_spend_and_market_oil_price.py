@@ -6,8 +6,11 @@ import django.db.models.deletion
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0161_po_spend_and_market_oil_price ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0161_po_spend_and_market_oil_price')]
+
     dependencies = [
-        ('stock', '0160_basecar_start_year_brand_model'),
+        ('stock', '0162_basecar_start_year_brand_model'),
     ]
 
     operations = [

@@ -5,8 +5,11 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0154_pr_is_draft ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0154_pr_is_draft')]
+
     dependencies = [
-        ('stock', '0153_reject_reason'),
+        ('stock', '0159_reject_reason'),
     ]
 
     operations = [

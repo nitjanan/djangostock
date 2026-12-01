@@ -37,8 +37,11 @@ def remove_vat_type_column(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0159_distributorcandidate_vat_type ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0159_distributorcandidate_vat_type')]
+
     dependencies = [
-        ('stock', '0154_pr_is_draft'),
+        ('stock', '0160_pr_is_draft'),
     ]
 
     operations = [

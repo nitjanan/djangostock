@@ -22,8 +22,11 @@ def seed(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0165_seed_po_spend_type_prefix ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0165_seed_po_spend_type_prefix')]
+
     dependencies = [
-        ('stock', '0164_po_spend_type_prefix'),
+        ('stock', '0166_po_spend_type_prefix'),
     ]
 
     operations = [

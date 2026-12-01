@@ -5,8 +5,11 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0163_market_oil_price_daily_is_manual ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0163_market_oil_price_daily_is_manual')]
+
     dependencies = [
-        ('stock', '0162_seed_po_spend_types'),
+        ('stock', '0164_seed_po_spend_types'),
     ]
 
     operations = [
