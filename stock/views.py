@@ -44,7 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
-from .po_follow_cp import cp_special_approver_users, sole_special_approver, cp_fully_approved, po_matches_cp, submit_po_follow_cp
+from .po_follow_cp import cp_special_approver_users, sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -5168,7 +5168,9 @@ def showComparePricePO(request, cp_id, mode):
             cc = cancel_form.save(commit=False)
             if cc.cancel_reason is not None:
                 cc.is_cancel = True
-                cc.save()
+                with transaction.atomic():
+                    cc.save()
+                    settle_waiting_pos(cc)
                 #rePOItemIsUse(po_id)#หากยกเลิกรายการ เช็ค item และนำใบขอซื้อกลับมาทำใหม่
             return redirect('showComparePricePO', cp_id = cp_id , mode = mode)
 
@@ -5575,7 +5577,9 @@ def printCPApprove(request, cp_id, isFromHome):
             obj.special_approver_status = status
             obj.special_approver_user_id = request.user.id
             obj.special_approver_update = datetime.datetime.now()
-        obj.save()
+        with transaction.atomic():
+            obj.save()
+            settle_waiting_pos(obj)
         return redirect('printCPApprove', cp_id = cp_id, isFromHome = isFromHome)
 
     #อนุมัติแล้ว (ไม่เหลือขั้นที่ต้องอนุมัติ) แสดงปุ่มรายการถัดไปแทนปุ่มปริ้น

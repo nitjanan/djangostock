@@ -6,7 +6,9 @@ from decimal import Decimal, InvalidOperation
 from django.contrib.auth.models import User
 from django.utils import timezone
 
-from stock.models import ComparisonPriceDistributor, ComparisonPriceItem, PositionBasePermission, PurchaseOrderItem
+from stock.models import (
+    ComparisonPriceDistributor, ComparisonPriceItem, PositionBasePermission, PurchaseOrder, PurchaseOrderItem,
+)
 
 
 def cp_special_approver_users(cp):
@@ -149,6 +151,29 @@ def submit_po_follow_cp(po, cp):
         po.is_wait_cp = True
         return 'wait'
     return 'blocked_mismatch'
+
+
+def settle_waiting_pos(cp):
+    """ใบเปรียบเทียบเปลี่ยนสถานะ: ปล่อยหรือคืนใบสั่งซื้อฉบับแก้ไขที่รออยู่ (is_wait_cp) คืนจำนวนใบที่เปลี่ยน
+    - อนุมัติครบ + ตรงกับใบเปรียบเทียบ + อนุมัติหลังขอเปลี่ยนแปลงรอบนี้ -> อนุมัติใบสั่งซื้อ
+    - อนุมัติครบแต่ไม่เข้าเงื่อนไขข้างบน หรือถูกยกเลิก/ไม่อนุมัติ -> เลิกรอ คงแบบร่าง (ผู้จัดซื้อไปแก้/ส่งอนุมัติเอง)
+    - ยังอนุมัติไม่ครบ -> ไม่แตะ
+    save() ทีละใบ (ไม่ใช้ update()) เพื่อให้ audit log ของใบสั่งซื้อบันทึกการเปลี่ยนแปลง
+    ผู้เรียกควรอยู่ใน transaction.atomic() เดียวกับตอนบันทึกสถานะของใบเปรียบเทียบ"""
+    fully_approved = cp_fully_approved(cp)
+    if not fully_approved and not cp_blocked(cp):
+        return 0
+    changed = 0
+    for po in PurchaseOrder.objects.filter(cp=cp, is_wait_cp=True, is_cancel=False):
+        if fully_approved and po_matches_cp(po, cp) and cp_approved_during_revision(po, cp):
+            approve_po_by_cp(po, cp)
+        else:
+            po.is_wait_cp = False
+            po.is_draft = True
+            po.auto_approved_by_cp = False
+        po.save()
+        changed += 1
+    return changed
 
 
 def backfill_special_and_po_approver(ComparisonPrice, PurchaseOrder, User, PositionBasePermission):

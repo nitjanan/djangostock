@@ -600,3 +600,182 @@ class SubmitFollowCPTestCase(TestCase):
         self.po.refresh_from_db()
         self.assertEqual(self.po.approver_status_id, 2)
         self.assertEqual(self.po.approver_user, special)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class SettleWaitingTestCase(TestCase):
+    """ใบเปรียบเทียบเปลี่ยนสถานะ (อนุมัติ/ไม่อนุมัติ/ยกเลิก) แล้วปล่อยหรือคืนใบสั่งซื้อฉบับแก้ไขที่รออยู่"""
+
+    def setUp(self):
+        self.organizer = User.objects.create_user(username='settle_org', password='password')
+        self.examiner = User.objects.create_user(username='settle_exam', password='password')
+        self.approver = User.objects.create_user(username='settle_appr', password='password')
+        self.branch = BaseBranchCompany.objects.create(id="1", code="HO", name="Head Office")
+        self.vat_type = BaseVatType.objects.create(id="1", name="Vat 7%")
+        self.address = BaseAddress.objects.create(name_th="Test Company", address="123 Test St")
+        BranchCompanyBaseAdress.objects.create(branch_company=self.branch, address=self.address)
+        self.credit = BaseCredit.objects.create(name="Cash")
+        self.distributor = Distributor.objects.create(
+            id="dist_settle", name="Test Distributor", credit=self.credit, vat_type=self.vat_type,
+        )
+        self.po_type = BasePOType.objects.create(id="po_type_settle", name="Standard PO")
+        self.unit = BaseUnit.objects.create(name="ชิ้น")
+        for i, name in ((1, "รอดำเนินการ"), (2, "อนุมัติ"), (3, "ไม่อนุมัติ"), (4, "ไม่ต้องอนุมัติ")):
+            BaseApproveStatus.objects.create(id=i, name=name)
+        self.requisit = Requisition.objects.create(
+            purchase_requisition_id=1, pr_ref_no="PR-SETTLE-001", name=self.organizer,
+            chief_approve_user_name=self.organizer, supplies_approve_user_name=self.organizer, branch_company=self.branch,
+        )
+        PurchaseRequisition.objects.create(requisition=self.requisit, branch_company=self.branch)
+        self.req_item = RequisitionItem.objects.create(
+            requisition_id=1, requisit=self.requisit, product_name='Item 1', quantity=5, quantity_pr=5,
+        )
+        self.cascp = BasePermission.objects.create(
+            codename='CASCP', name='special', ap_amount_min=Decimal('50'), ap_amount_max=Decimal('99999999'),
+        )
+        #ใบเปรียบเทียบที่ตรวจสอบแล้ว รอผู้อนุมัติ
+        self.cp = ComparisonPrice.objects.create(
+            organizer=self.organizer, branch_company=self.branch, address_company=self.address,
+            select_bidder=self.distributor, examiner_user=self.examiner, approver_user=self.approver,
+            ref_no='CP-SETTLE-1', examiner_status_id=2, approver_status_id=1, is_draft=False,
+        )
+        self.cpd = ComparisonPriceDistributor.objects.create(
+            cp=self.cp, distributor=self.distributor, credit=self.credit, vat_type=self.vat_type,
+            total_price=Decimal('100.00'), discount='0', total_after_discount=Decimal('100.00'),
+            vat=Decimal('7.00'), amount=Decimal('107.00'), freight=Decimal('0.00'), is_select=True,
+        )
+        ComparisonPriceItem.objects.create(
+            cp=self.cp.id, bidder=self.cpd, item=self.req_item, quantity=Decimal('5'), unit=self.unit,
+            unit_price=Decimal('20'), discount='0', price=Decimal('100.00'),
+        )
+        #ใบสั่งซื้อฉบับแก้ไขที่ตรงกับใบเปรียบเทียบ และรอใบเปรียบเทียบอนุมัติ
+        self.po = PurchaseOrder.objects.create(
+            cp=self.cp, vat_type=self.vat_type, ref_no='PO-SETTLE-1', distributor=self.distributor,
+            credit=self.credit, stockman_user=self.organizer, branch_company=self.branch,
+            address_company=self.address, po_type=self.po_type, approver_status_id=1, is_draft=True,
+            is_re_approve=True, is_wait_cp=True, due_receive_update=datetime.date(2026, 7, 20),
+            re_approve_requested_at=timezone.now() - datetime.timedelta(hours=1),
+        )
+        copy_cp_price_and_items_to_po(self.po, self.cp)
+        self.po.refresh_from_db()
+
+    def _client(self, user):
+        client = Client()
+        client.force_login(user)
+        session = client.session
+        session['company_code'] = 'HO'
+        session.save()
+        return client
+
+    def _decide(self, user, status='อนุมัติ', reason=''):
+        data = {'status': status}
+        if reason:
+            data['reject_reason'] = reason
+        response = self._client(user).post(reverse('printCPApprove', args=(self.cp.id, 'False')), data=data)
+        self.assertEqual(response.status_code, 302)
+        self.cp.refresh_from_db()
+        self.po.refresh_from_db()
+
+    def _make_special(self):
+        position = Position.objects.create(name='ประธาน')
+        ppb = PositionBasePermission.objects.create(position=position)
+        ppb.base_permission.add(self.cascp)
+        ppb.branch_company.add(self.branch)
+        special = User.objects.create_user(username='settle_special', password='password')
+        UserProfile.objects.create(user=special, position=position).branch_company.add(self.branch)
+        self.cp.is_special_approve_cm = True
+        self.cp.special_approver_user = special
+        self.cp.special_approver_status_id = 1
+        self.cp.save()
+        return special
+
+    def test_cp_final_approve_releases_po(self):
+        self._decide(self.approver)
+        self.assertEqual(self.cp.approver_status_id, 2)
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertEqual(self.po.approver_user, self.approver)
+        self.assertIsNotNone(self.po.approver_update)
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertFalse(self.po.is_draft)
+        self.assertTrue(self.po.auto_approved_by_cp)
+
+    def test_special_cp_waits_for_special_step(self):
+        special = self._make_special()
+        self._decide(self.approver)
+        self.assertEqual(self.cp.approver_status_id, 2)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertTrue(self.po.is_wait_cp)
+        self.assertTrue(self.po.is_draft)
+        self._decide(special)
+        self.assertEqual(self.cp.special_approver_status_id, 2)
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertEqual(self.po.approver_user, special)
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertFalse(self.po.is_draft)
+        self.assertTrue(self.po.auto_approved_by_cp)
+
+    def test_cp_rejected_returns_po_to_draft(self):
+        self._decide(self.approver, status='ไม่อนุมัติ', reason='ราคาแพง')
+        self.assertEqual(self.cp.approver_status_id, 3)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertTrue(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_cp_cancelled_returns_po_to_draft(self):
+        url = reverse('showComparePricePO', kwargs={'cp_id': self.cp.id, 'mode': 1})
+        response = self._client(self.organizer).post(url, data={'btnformCancelCP': '', 'cancel_reason': 'ยกเลิก'})
+        self.assertEqual(response.status_code, 302)
+        self.cp.refresh_from_db()
+        self.po.refresh_from_db()
+        self.assertTrue(self.cp.is_cancel)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertTrue(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_cp_changed_after_wait_does_not_auto_approve(self):
+        ComparisonPriceDistributor.objects.filter(pk=self.cpd.pk).update(
+            total_price=Decimal('200.00'), total_after_discount=Decimal('200.00'),
+            vat=Decimal('14.00'), amount=Decimal('214.00'),
+        )
+        ComparisonPriceItem.objects.filter(bidder=self.cpd).update(unit_price=Decimal('40'), price=Decimal('200.00'))
+        self._decide(self.approver)
+        self.assertEqual(self.cp.approver_status_id, 2)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertTrue(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_cp_pending_step_leaves_po_waiting(self):
+        #ผู้ตรวจสอบยังไม่ตรวจ ผู้อนุมัติอนุมัติแล้วก็ยังไม่ครบ
+        self.cp.examiner_status_id = 1
+        self.cp.save()
+        self._decide(self.approver)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertTrue(self.po.is_wait_cp)
+        self.assertTrue(self.po.is_draft)
+
+    def test_po_of_other_cp_and_cancelled_po_untouched(self):
+        other_cp = ComparisonPrice.objects.create(
+            organizer=self.organizer, branch_company=self.branch, address_company=self.address,
+            examiner_status_id=1, approver_status_id=1, is_draft=False,
+        )
+        other_po = PurchaseOrder.objects.create(
+            cp=other_cp, vat_type=self.vat_type, ref_no='PO-SETTLE-2', distributor=self.distributor,
+            credit=self.credit, branch_company=self.branch, address_company=self.address, po_type=self.po_type,
+            approver_status_id=1, is_draft=True, is_wait_cp=True,
+            due_receive_update=datetime.date(2026, 7, 20),
+        )
+        cancelled_po = PurchaseOrder.objects.create(
+            cp=self.cp, vat_type=self.vat_type, ref_no='PO-SETTLE-3', distributor=self.distributor,
+            credit=self.credit, branch_company=self.branch, address_company=self.address, po_type=self.po_type,
+            approver_status_id=1, is_draft=True, is_wait_cp=True, is_cancel=True,
+            due_receive_update=datetime.date(2026, 7, 20),
+        )
+        self._decide(self.approver)
+        other_po.refresh_from_db()
+        cancelled_po.refresh_from_db()
+        self.assertTrue(other_po.is_wait_cp)
+        self.assertTrue(cancelled_po.is_wait_cp)
+        self.assertEqual(self.po.approver_status_id, 2)
