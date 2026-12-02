@@ -108,8 +108,13 @@ def cp_blocked(cp):
 
 
 def po_has_receipt(po):
-    """ใบสั่งซื้อมีการรับสินค้าแล้ว (ใบรับสินค้า หรือรายการรับสินค้าที่ผูกกับรายการของใบ)
-    ลบรายการใบสั่งซื้อจะลบรายการรับสินค้าตาม (CASCADE) จึงห้ามดึงข้อมูลทับ"""
+    """ใบสั่งซื้อมีการรับสินค้าแล้ว จึงห้ามดึงข้อมูลทับ (ลบรายการเดิมแล้วสร้างใหม่ ข้อมูลรับของจะหาย)
+    - สถานะรับของที่มาจากการอัปโหลด/ซิงก์รับสินค้า (confirmUpload / autoUploadeRecive): po.is_receive, receive_update, รายการ is_receive
+    - ใบรับสินค้า/รายการรับสินค้าในระบบ (ลบรายการใบสั่งซื้อจะลบรายการรับสินค้าตาม CASCADE)"""
+    if po.is_receive or po.receive_update is not None:
+        return True
+    if PurchaseOrderItem.objects.filter(po=po, is_receive=True).exists():
+        return True
     return Receive.objects.filter(po=po).exists() or ReceiveItem.objects.filter(item__po=po).exists()
 
 
@@ -119,8 +124,8 @@ def cp_final_approved_at(cp):
 
 
 def cp_approved_during_revision(po, cp):
-    """ใบเปรียบเทียบอนุมัติครบหลังการตัดสินใจครั้งล่าสุดของผู้อนุมัติใบสั่งซื้อ (อนุมัติ/ไม่อนุมัติ ก่อนขอเปลี่ยนแปลงรอบนี้)
-    ถ้าไม่รู้เวลานั้น ใช้เวลาที่กดขอเปลี่ยนแปลงรอบนี้แทน และต้องมีผู้อนุมัติ
+    """ใบเปรียบเทียบอนุมัติครบหลังการอนุมัติครั้งล่าสุดของใบสั่งซื้อ (re_approve_prev_decision_at จำเฉพาะใบที่เคยอนุมัติ)
+    ใบที่ถูกปฏิเสธ หรือไม่รู้เวลานั้น ใช้เวลาที่กดขอเปลี่ยนแปลงรอบนี้แทน และต้องมีผู้อนุมัติ
     - ขอเปลี่ยนแปลงใบเปรียบเทียบและอนุมัติเสร็จก่อน แล้วจึงขอเปลี่ยนแปลงใบสั่งซื้อ -> นับ (อนุมัติหลังการตัดสินใจเดิม)
     - กันใบที่ผู้อนุมัติใบสั่งซื้อปฏิเสธแล้วขอแก้ แต่ใบเปรียบเทียบไม่ได้อนุมัติใหม่ แล้วอนุมัติเองโดยข้ามผู้อนุมัติ"""
     approved_at = cp_final_approved_at(cp)
@@ -128,6 +133,23 @@ def cp_approved_during_revision(po, cp):
         return False
     baseline = po.re_approve_prev_decision_at or po.re_approve_requested_at
     return approved_at >= baseline
+
+
+def po_approver_matches_cp(po, cp):
+    """ผู้อนุมัติของใบสั่งซื้อเป็นคนเดียวกับผู้อนุมัติคนสุดท้ายของใบเปรียบเทียบ"""
+    final = cp_final_approver(cp)
+    return final is not None and po.approver_user_id == final.id
+
+
+def po_can_follow_cp_approval(po, cp):
+    """ใบสั่งซื้อฉบับแก้ไขที่ตรงกับใบเปรียบเทียบ (อนุมัติครบแล้ว) อนุมัติตามใบเปรียบเทียบได้โดยไม่ต้องผ่านผู้อนุมัติใบสั่งซื้อ เมื่อ
+    - ใบเปรียบเทียบอนุมัติหลังการอนุมัติครั้งล่าสุดของใบสั่งซื้อ/หลังขอเปลี่ยนแปลงรอบนี้ (แก้ทั้งสองใบ), หรือ
+    - ขอเปลี่ยนแปลงเฉพาะใบสั่งซื้อ: ใบเคยอนุมัติแล้ว (ไม่ใช่ถูกปฏิเสธ/ยกเลิก) และผู้อนุมัติตรงกับใบเปรียบเทียบ
+      (ร้านค้า ราคา รายการ ตรวจด้วย po_matches_cp ที่ผู้เรียก)
+    ใบที่ผู้อนุมัติใบสั่งซื้อปฏิเสธ ต้องกลับไปที่ผู้อนุมัติใบสั่งซื้อ เว้นแต่ใบเปรียบเทียบอนุมัติใหม่หลังขอเปลี่ยนแปลงรอบนี้"""
+    if cp_approved_during_revision(po, cp):
+        return True
+    return po.re_approve_prev_decision_at is not None and po_approver_matches_cp(po, cp)
 
 
 def approve_po_by_cp(po, cp):
@@ -156,7 +178,7 @@ def submit_po_follow_cp(po, cp):
     matches = po_matches_cp(po, cp)
     if cp_fully_approved(cp):
         po.auto_approved_by_cp = False
-        if matches and cp_approved_during_revision(po, cp):
+        if matches and po_can_follow_cp_approval(po, cp):
             approve_po_by_cp(po, cp)
             return 'approved'
         po.is_draft = False
@@ -183,7 +205,7 @@ def settle_waiting_pos(cp):
         return 0
     changed = 0
     for po in PurchaseOrder.objects.select_for_update().filter(cp=cp, is_wait_cp=True, is_cancel=False):
-        if fully_approved and po_matches_cp(po, cp) and cp_approved_during_revision(po, cp):
+        if fully_approved and po_matches_cp(po, cp) and po_can_follow_cp_approval(po, cp):
             approve_po_by_cp(po, cp)
         else:
             po.is_wait_cp = False

@@ -1002,8 +1002,8 @@ $(function() {
       $('#div_id_created').hide();
     "{% endif %}"
 
-    //ปิดไม่ให้แก้ผู้อนุมัติใบสั่งซื้อหากไม่มีสิทธิ
-    "{% if not isEditApproverUserPO %}"
+    //ปิดไม่ให้แก้ผู้อนุมัติใบสั่งซื้อหากไม่มีสิทธิ (ใบจากใบเปรียบเทียบแสดงผู้อนุมัติแบบล็อก ไม่ซ่อน)
+    "{% if not isEditApproverUserPO and not isLockPOItem %}"
       $('#div_id_approver_user').hide();
     "{% endif %}"
 

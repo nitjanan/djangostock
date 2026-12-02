@@ -44,7 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
-from .po_follow_cp import cp_final_approver, selected_cpd, cp_special_approver_users,sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp, cp_blocked, cp_approved_during_revision, po_has_receipt
+from .po_follow_cp import cp_final_approver, selected_cpd, cp_special_approver_users,sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp, cp_blocked, po_can_follow_cp_approval, po_has_receipt
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -825,7 +825,7 @@ def index(request, category_slug = None):
     #ถ้าเป็นผู้ตรวจสอบ ใบเปรียบเทียบ
     ecm_item = []
     try:
-        ecm_item = ComparisonPrice.objects.filter(examiner_status = 1, is_draft = False, examiner_user = request.user, branch_company__code__in = company_in)
+        ecm_item = ComparisonPrice.objects.filter(examiner_status = 1, is_draft = False, is_cancel = False, examiner_user = request.user, branch_company__code__in = company_in)
     except ComparisonPrice.DoesNotExist:
         ecm_item = None
 
@@ -842,7 +842,7 @@ def index(request, category_slug = None):
     #ถ้าเป็นผู้อนุมัติ ใบเปรียบเทียบ
     acm_item = []
     try:
-        acm_item = ComparisonPrice.objects.filter(examiner_status = 2, is_draft = False, approver_status = 1, approver_user = request.user, branch_company__code__in = company_in)
+        acm_item = ComparisonPrice.objects.filter(examiner_status = 2, is_draft = False, is_cancel = False, approver_status = 1, approver_user = request.user, branch_company__code__in = company_in)
     except ComparisonPrice.DoesNotExist:
         acm_item = None
         
@@ -875,7 +875,7 @@ def index(request, category_slug = None):
             for pm in pmAA:
                 try:
                     #ดึงข้อมูล PurchaseOrder
-                    obj = ComparisonPriceDistributor.objects.filter( cp__examiner_status = 2,cp__approver_status = 2, cp__special_approver_status = 1, cp__is_draft = False, is_select = True, amount__range=(pm.ap_amount_min, pm.ap_amount_max), cp__cm_type_id__isnull = True, cp__branch_company__code = aa['branch_company__code']).values("cp")
+                    obj = ComparisonPriceDistributor.objects.filter( cp__examiner_status = 2,cp__approver_status = 2, cp__special_approver_status = 1, cp__is_draft = False, cp__is_cancel = False, is_select = True, amount__range=(pm.ap_amount_min, pm.ap_amount_max), cp__cm_type_id__isnull = True, cp__branch_company__code = aa['branch_company__code']).values("cp")
                     cpd_item.append(obj)
                 except ComparisonPriceDistributor.DoesNotExist:
                     pass
@@ -2197,13 +2197,13 @@ def is_edit_approver_user_po(user):
 def can_edit_approver_user_po(user, is_from_cp, is_re_approve=False):
     """ใครเลือก/แก้ผู้อนุมัติใบสั่งซื้อได้บ้าง
 
-    - ใบสั่งซื้อที่ออกจากใบเปรียบเทียบราคา (CP) ปิดตายทุกคน เพราะ flow ดึง
-      approver_user จากใบ CP มาใส่ให้อัตโนมัติอยู่แล้ว
-      ยกเว้นฉบับแก้ไข (is_re_approve) ที่แก้ราคาได้ ผู้อนุมัติอาจเป็นคนละคนกับใบ CP จึงเลือกใหม่ได้
+    - ใบสั่งซื้อที่ออกจากใบเปรียบเทียบราคา (CP) ปิดตายทุกคน รวมฉบับแก้ไข (is_re_approve) เพราะ flow ดึง
+      approver_user จากใบ CP มาใส่ให้อัตโนมัติ (ฉบับแก้ไขเปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบราคาเท่านั้น)
+      is_re_approve คงไว้ให้ผู้เรียกเดิม ไม่มีผลแล้ว
     - ใบสั่งซื้อที่ออกจากใบขอซื้อ (PR) เปิดให้กลุ่ม 'จัดซื้อ' และกลุ่ม
       'แก้ไขผู้อนุมัติใบสั่งซื้อ' เลือกผู้อนุมัติเองได้
     """
-    if is_from_cp and not is_re_approve:
+    if is_from_cp:
         return False
     return is_edit_approver_user_po(user) or is_purchasing(user)
 
@@ -3622,19 +3622,93 @@ def requestPOReApprove(request, po_id):
     if not can_request_po_re_approve(request.user, po):
         return HttpResponseForbidden('ไม่มีสิทธิขอเปลี่ยนแปลงรายละเอียดใบสั่งซื้อนี้')
 
-    #ใบที่ส่งขออนุมัติใหม่ไปแล้ว (รอดำเนินการ) จะไม่ถูกดึงกลับเป็นแบบร่าง
-    if po.approver_status_id != 1 or po.is_cancel:
-        #จำเวลาตัดสินใจครั้งล่าสุดของใบ (อนุมัติ/ไม่อนุมัติ) ก่อนล้าง ใช้ตัดสินว่าใบเปรียบเทียบอนุมัติหลังจากนั้นหรือไม่
-        po.re_approve_prev_decision_at = po.approver_update if po.approver_status_id in (2, 3) else None
-        po.approver_status_id = 1
-        po.approver_update = None
-        po.reject_reason = None
-        po.re_approve_requested_at = timezone.now()
-        po.auto_approved_by_cp = False
-        po.is_re_approve = True
-        po.is_draft = True
-        po.save()
+    mark_po_re_approve(po)
     return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
+
+def mark_po_re_approve(po):
+    """ตั้งใบสั่งซื้อเป็นฉบับแก้ไข (ไม่เช็คสิทธิ ผู้เรียกเช็ค can_request_po_re_approve เอง) แล้ว save
+    ใบที่ส่งขออนุมัติใหม่ไปแล้ว (รอดำเนินการ) จะไม่ถูกดึงกลับเป็นแบบร่าง คืน True ถ้ามีการเปลี่ยน"""
+    if po.approver_status_id == 1 and not po.is_cancel:
+        return False
+    #จำเวลาที่ใบสั่งซื้อถูกอนุมัติครั้งล่าสุดก่อนล้าง ใช้ตัดสินว่าใบเปรียบเทียบอนุมัติหลังจากนั้นหรือไม่
+    #ใบที่ถูกปฏิเสธ (ไม่อนุมัติ) ไม่จำ: ใช้เวลาที่ขอเปลี่ยนแปลงแทน กันการเลี่ยงคำปฏิเสธของผู้อนุมัติใบสั่งซื้อ
+    #ใบที่ยกเลิกแล้วก็ไม่จำ (เปิดใช้ใหม่ต้องให้ผู้อนุมัติใบสั่งซื้ออนุมัติ)
+    po.re_approve_prev_decision_at = (po.approver_update or timezone.now()) if po.approver_status_id == 2 and not po.is_cancel else None
+    po.approver_status_id = 1
+    po.approver_update = None
+    po.reject_reason = None
+    po.re_approve_requested_at = timezone.now()
+    po.auto_approved_by_cp = False
+    po.is_re_approve = True
+    po.is_draft = True
+    po.save()
+    return True
+
+def pull_cp_into_po(po, cp):
+    """ดึงข้อมูลร้านที่เลือกในใบเปรียบเทียบมาแทนที่ในใบสั่งซื้อ (ราคา รายการ ผู้จำหน่าย เครดิต ภาษี ใบเสนอราคา ที่อยู่ ผู้อนุมัติ)
+    ผู้เรียกต้องอยู่ใน transaction.atomic() และล็อกแถวใบสั่งซื้อแล้ว คืนข้อความเหตุผลถ้าดึงไม่ได้ (ไม่เปลี่ยนอะไร) ไม่งั้นคืน None
+    ดึงแล้วใบกลับเป็นแบบร่าง ล้างสถานะรอใบเปรียบเทียบ (ต้องส่งอนุมัติใหม่)"""
+    #ลบรายการใบสั่งซื้อแล้วสร้างใหม่ ข้อมูลรับของจะหาย ใบที่รับของแล้วจึงดึงข้อมูลทับไม่ได้
+    if po_has_receipt(po):
+        return 'ใบสั่งซื้อ ' + str(po.ref_no) + ' มีการรับสินค้าแล้ว'
+    cpd = selected_cpd(cp)
+    if cpd is None:
+        return 'ใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' ยังไม่ได้เลือกผู้จำหน่าย'
+
+    po.distributor = cp.select_bidder
+    po.credit = cpd.credit
+    po.vat_type = cpd.vat_type
+    po.quotation_pdf = cpd.quotation_pdf
+    po.address_company = cp.address_company
+    #ผู้อนุมัติตามใบเปรียบเทียบ (ถ้ายังไม่มี เช่นผู้อนุมัติพิเศษยังไม่ถูกกำหนด คงผู้อนุมัติเดิมไว้)
+    final_approver = cp_final_approver(cp)
+    if final_approver is not None:
+        po.approver_user = final_approver
+    po.is_wait_cp = False
+    po.auto_approved_by_cp = False
+    #ข้อมูลเปลี่ยนโดยไม่ผ่านการตรวจตอนส่งอนุมัติ จึงกลับเป็นแบบร่างเสมอ (ออกจากคิวผู้อนุมัติ) ต้องกดบันทึกและส่งอนุมัติใหม่
+    po.is_draft = True
+    #ลบรายการเดิมก่อน เพราะ copy_cp_price_and_items_to_po สร้างรายการเพิ่ม (และ save ใบสั่งซื้อให้)
+    PurchaseOrderItem.objects.filter(po = po).delete()
+    copy_cp_price_and_items_to_po(po, cp)
+    return None
+
+def cp_linked_active_pos(cp):
+    """ใบสั่งซื้อที่ผูกกับใบเปรียบเทียบนี้และยังไม่ยกเลิก"""
+    return PurchaseOrder.objects.filter(cp = cp, is_cancel = False).order_by('id')
+
+def po_follow_cp_skip_reason(user, po):
+    """เหตุผลที่ปุ่ม "บันทึกและส่งอนุมัติพร้อมแก้ใบสั่งซื้อ" ข้ามใบสั่งซื้อนี้ (None = แก้ได้)"""
+    if not can_request_po_re_approve(user, po):
+        return 'ไม่มีสิทธิขอเปลี่ยนแปลงใบสั่งซื้อนี้ (ต้องเป็นผู้จัดทำใบสั่งซื้อในกลุ่มจัดซื้อ)'
+    if po_has_receipt(po):
+        return 'รับสินค้าแล้ว'
+    return None
+
+def revise_pos_follow_cp(user, cp):
+    """ใบเปรียบเทียบฉบับแก้ไขกด "บันทึกและส่งอนุมัติพร้อมแก้ใบสั่งซื้อ": ทุกใบสั่งซื้อที่ผูกอยู่ (ยังไม่ยกเลิก)
+    ขอเปลี่ยนแปลงรายละเอียด -> ดึงข้อมูลจากใบเปรียบเทียบ ใบสั่งซื้อเป็นแบบร่าง (ยังไม่ส่งอนุมัติ)
+    ผู้ใช้ไปตรวจ/แก้ในหน้าแก้ไขใบสั่งซื้อแล้วกดบันทึกและส่งอนุมัติเอง (รอ/อนุมัติตามใบเปรียบเทียบใน editPOItem)
+    ใบที่ไม่มีสิทธิ/รับของแล้วข้าม
+    ผู้เรียกต้องอยู่ใน transaction.atomic() หลังบันทึกใบเปรียบเทียบแล้ว ล็อกใบเปรียบเทียบก่อนใบสั่งซื้อ (ลำดับ CP -> PO)
+    คืน (done [PurchaseOrder], skipped [(ref_no, reason)])"""
+    cp = ComparisonPrice.objects.select_for_update().get(id = cp.id)
+    done, skipped = [], []
+    for po in PurchaseOrder.objects.select_for_update().filter(cp = cp, is_cancel = False).order_by('id'):
+        reason = po_follow_cp_skip_reason(user, po)
+        if reason is None and selected_cpd(cp) is None:
+            reason = 'ใบเปรียบเทียบยังไม่ได้เลือกผู้จำหน่าย'
+        if reason:
+            skipped.append((po.ref_no, reason))
+            continue
+        mark_po_re_approve(po)
+        po.refresh_from_db()
+        reason = pull_cp_into_po(po, cp)
+        if reason:
+            skipped.append((po.ref_no, reason))
+            continue
+        done.append(po)
+    return done, skipped
 
 @login_required(login_url='signIn')
 @require_http_methods(["POST"])
@@ -3666,32 +3740,11 @@ def pullPOFromComparisonPrice(request, po_id):
         forbidden = check(po)
         if forbidden:
             return forbidden
-        #ลบรายการใบสั่งซื้อจะลบรายการรับสินค้าตาม (CASCADE) ใบที่รับของแล้วจึงดึงข้อมูลทับไม่ได้
-        if po_has_receipt(po):
-            messages.error(request, 'ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคาได้ เนื่องจากใบสั่งซื้อนี้มีการรับสินค้าแล้ว')
-            return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
         cp = po.cp
-        cpd = selected_cpd(cp)
-        if cpd is None:
-            messages.error(request, 'ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' ได้ เนื่องจากยังไม่ได้เลือกผู้จำหน่าย')
+        reason = pull_cp_into_po(po, cp)
+        if reason:
+            messages.error(request, 'ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคาได้ เนื่องจาก' + reason)
             return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
-
-        po.distributor = cp.select_bidder
-        po.credit = cpd.credit
-        po.vat_type = cpd.vat_type
-        po.quotation_pdf = cpd.quotation_pdf
-        po.address_company = cp.address_company
-        #ผู้อนุมัติตามใบเปรียบเทียบ (ถ้ายังไม่มี เช่นผู้อนุมัติพิเศษยังไม่ถูกกำหนด คงผู้อนุมัติเดิมไว้)
-        final_approver = cp_final_approver(cp)
-        if final_approver is not None:
-            po.approver_user = final_approver
-        po.is_wait_cp = False
-        po.auto_approved_by_cp = False
-        #ข้อมูลเปลี่ยนโดยไม่ผ่านการตรวจตอนส่งอนุมัติ จึงกลับเป็นแบบร่างเสมอ (ออกจากคิวผู้อนุมัติ) ต้องกดบันทึกและส่งอนุมัติใหม่
-        po.is_draft = True
-        #ลบรายการเดิมก่อน เพราะ copy_cp_price_and_items_to_po สร้างรายการเพิ่ม (และ save ใบสั่งซื้อให้)
-        PurchaseOrderItem.objects.filter(po = po).delete()
-        copy_cp_price_and_items_to_po(po, cp)
 
     messages.success(request, 'ดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' แล้ว ใบสั่งซื้อกลับเป็นแบบร่าง กรุณาตรวจสอบและกดบันทึกและส่งอนุมัติอีกครั้ง')
     return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
@@ -3717,8 +3770,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
     #ถ้า user login แก้ไขรหัสใบสั่งซื้อได้
     isEditPO = is_edit_po_id(request.user)
 
-    #ผู้อนุมัติแก้ได้เฉพาะใบที่ออกจากใบขอซื้อ (PR) ใบที่ออกจาก CP ให้ readonly
-    #ยกเว้นฉบับแก้ไขของใบจาก CP (ราคาเปลี่ยนได้ ผู้อนุมัติอาจเป็นคนละคน) ให้เลือกผู้อนุมัติใหม่ได้
+    #ผู้อนุมัติแก้ได้เฉพาะใบที่ออกจากใบขอซื้อ (PR) ใบที่ออกจาก CP (รวมฉบับแก้ไข) ล็อกตามใบเปรียบเทียบ
     isEditApproverUserPO = can_edit_approver_user_po(
         request.user,
         po_data.cp_id is not None,
@@ -3979,7 +4031,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
         #ส่งแล้วไม่อนุมัติอัตโนมัติ ต้องไปให้ผู้อนุมัติใบสั่งซื้อ
         'cpApprovedSendToApprover': bool(
             inReApprove and po.is_draft and po.cp_id and cp_fully_approved(po.cp)
-            and po_matches_cp(po, po.cp) and not cp_approved_during_revision(po, po.cp)
+            and po_matches_cp(po, po.cp) and not po_can_follow_cp_approval(po, po.cp)
         ),
         #ปุ่มดึงข้อมูลจากใบเปรียบเทียบราคา (เฉพาะฉบับแก้ไขที่มาจากใบเปรียบเทียบที่ยังไม่ยกเลิก และยังไม่มีการรับสินค้า)
         'canPullFromCP': bool(inReApprove and po.cp_id and not po.cp.is_cancel and not po_has_receipt(po)),
@@ -5154,6 +5206,18 @@ def printComparePricePO(request, cp_id):
                 f_cp.is_special_approve_cm = False
             #save
             f_cp.save()
+            #ฉบับแก้ไข "บันทึกและส่งอนุมัติพร้อมแก้ใบสั่งซื้อ": ขอเปลี่ยนแปลง + ดึงข้อมูล + ส่งอนุมัติตามใบเปรียบเทียบ ให้ทุกใบสั่งซื้อที่ผูกอยู่
+            if not isDraft and 'btnSaveAndSendWithPO' in request.POST and f_cp.is_re_approve:
+                with transaction.atomic():
+                    done, skipped = revise_pos_follow_cp(request.user, f_cp)
+                for ref, reason in skipped:
+                    messages.warning(request, 'ไม่ได้แก้ใบสั่งซื้อ ' + str(ref) + ': ' + reason)
+                #ไปหน้าแก้ไขใบสั่งซื้อ (แบบร่าง) ให้ตรวจ/แก้เพิ่ม แล้วกดบันทึกและส่งอนุมัติเอง
+                if done:
+                    messages.success(request, 'ส่งอนุมัติใบเปรียบเทียบราคา ' + str(f_cp.ref_no) + ' แล้ว และดึงข้อมูลมาที่ใบสั่งซื้อ '
+                                     + ', '.join(p.ref_no for p in done)
+                                     + ' แล้ว กรุณาตรวจสอบ/แก้ไข แล้วกดบันทึกและส่งอนุมัติ (ใบสั่งซื้อจะอนุมัติตามเมื่อใบเปรียบเทียบอนุมัติครบ)')
+                    return redirect('editPOItem', po_id = done[0].id, isFromPR = 'False', isReApprove = 'True')
             #กลับไปหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้ (แบบร่าง → แท็ปแบบร่าง / ส่งอนุมัติ → กำลังดำเนินการ)
             return redirect_list_focus('viewComparePricePO', f_cp, request)
 
@@ -5174,12 +5238,18 @@ def printComparePricePO(request, cp_id):
     special_approver_users = cp_special_approver_users(cp)
     #ยอดต่ำสุดที่มีสิทธิอนุมัติใบเปรียบเทียบ ใช้แจ้งเตือนเมื่อร้านที่เลือกยอดไม่ถึง (check_cp_amount_reach_approve)
     cp_amount_min = cp_amount_min_for_approve()
+    #ฉบับแก้ไขที่มีใบสั่งซื้อผูกอยู่: ปุ่ม "บันทึกและส่งอนุมัติพร้อมแก้ใบสั่งซื้อ" และรายการใบที่จะแก้/ข้าม
+    linkedPOs = []
+    if cp.is_re_approve:
+        linkedPOs = [{'po': p, 'skip_reason': po_follow_cp_skip_reason(request.user, p)} for p in cp_linked_active_pos(cp)]
 
     context = {
         'cp':cp,
         'cascp_info': cascp_info,
         'cp_approve_min': str(cp_amount_min) if cp_amount_min is not None else None,
         'special_approver_users': special_approver_users,
+        'linkedPOs': linkedPOs,
+        'canSendWithPO': any(lp['skip_reason'] is None for lp in linkedPOs),
         'bidder' : bidder,
         'items_oldest' : items_oldest,
         'itemName':itemName,
@@ -5310,9 +5380,9 @@ def lock_vat_type_po(form):
         form.fields['vat_type'].widget.attrs['class'] = (form.fields['vat_type'].widget.attrs.get('class', '') + ' lock-po-item').strip()
 
 def lock_cp_header_po(form):
-    """ล็อกเครดิตและที่อยู่บริษัทของใบสั่งซื้อที่ตัดมาจากใบเปรียบเทียบราคา (disabled: ไม่รับค่าที่ส่งมา ใช้ค่าเดิมของใบ)
-    ค่ามาจากใบเปรียบเทียบ (ร้านที่เลือก/หัวใบ) เปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบราคาเท่านั้น"""
-    for name in ('credit', 'address_company'):
+    """ล็อกเครดิต ที่อยู่บริษัท และผู้อนุมัติของใบสั่งซื้อที่ตัดมาจากใบเปรียบเทียบราคา (disabled: ไม่รับค่าที่ส่งมา ใช้ค่าเดิมของใบ)
+    ค่ามาจากใบเปรียบเทียบ (ร้านที่เลือก/หัวใบ/ผู้อนุมัติคนสุดท้าย) เปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบราคาเท่านั้น"""
+    for name in ('credit', 'address_company', 'approver_user'):
         if name in form.fields:
             form.fields[name].disabled = True
             form.fields[name].widget.attrs['class'] = (form.fields[name].widget.attrs.get('class', '') + ' lock-po-item').strip()
@@ -5451,7 +5521,8 @@ def createPOItemFromComparisonPrice(request, po_id):
 def viewCPApprove(request):
     active = request.session.get('company_code', 'ALL')
     company_in = findCompanyIn(request)
-    data = ComparisonPrice.objects.filter(Q(examiner_status_id = 1) | Q(approver_status_id = 1) & ~Q(examiner_status_id = 3), select_bidder_id__isnull = False, is_draft = False, branch_company__code__in = company_in)
+    #ไม่แสดงใบที่ยกเลิกแล้ว (ใบเก่าที่ยกเลิกแล้วขอเปลี่ยนแปลงค้างไว้ อาจมีสถานะรอดำเนินการ)
+    data = ComparisonPrice.objects.filter(Q(examiner_status_id = 1) | Q(approver_status_id = 1) & ~Q(examiner_status_id = 3), select_bidder_id__isnull = False, is_draft = False, is_cancel = False, branch_company__code__in = company_in)
 
     #กรองข้อมูล
     myFilter = ComparisonPriceFilter(request.GET, queryset = data)
@@ -5485,9 +5556,9 @@ def next_cp_approve(request, company_in, permiss_cm, exclude_id):
     if permiss_cm:
         pm = BasePermission.objects.filter(codename = 'CASCP').first()
         if pm:
-            special_cp = ComparisonPriceDistributor.objects.filter(cp__examiner_status = 2, cp__approver_status = 2, cp__special_approver_status = 1, cp__is_draft = False, is_select = True, amount__range=(pm.ap_amount_min, pm.ap_amount_max), cp__cm_type_id__isnull = True, cp__branch_company__code__in = permiss_cm).values("cp")
+            special_cp = ComparisonPriceDistributor.objects.filter(cp__examiner_status = 2, cp__approver_status = 2, cp__special_approver_status = 1, cp__is_draft = False, cp__is_cancel = False, is_select = True, amount__range=(pm.ap_amount_min, pm.ap_amount_max), cp__cm_type_id__isnull = True, cp__branch_company__code__in = permiss_cm).values("cp")
             q |= Q(pk__in = special_cp)
-    return ComparisonPrice.objects.filter(q, is_draft = False, branch_company__code__in = company_in).exclude(id = exclude_id).first()
+    return ComparisonPrice.objects.filter(q, is_draft = False, is_cancel = False, branch_company__code__in = company_in).exclude(id = exclude_id).first()
 
 def printCPApprove(request, cp_id, isFromHome):
     active = request.session.get('company_code', 'ALL')
@@ -5530,14 +5601,14 @@ def printCPApprove(request, cp_id, isFromHome):
     #ยังไม่ได้เลือกร้านค้า (cpd_select เป็น None) ตรวจสอบ/อนุมัติไม่ได้
     if cpd_select:
         try:
-            ex_item = ComparisonPrice.objects.get(id = cp_id, select_bidder = cpd_select.distributor, examiner_status = 1, examiner_user = request.user, is_draft = False)
+            ex_item = ComparisonPrice.objects.get(id = cp_id, select_bidder = cpd_select.distributor, examiner_status = 1, examiner_user = request.user, is_draft = False, is_cancel = False)
             if(ex_item):
                 isExaminer = True
         except ComparisonPrice.DoesNotExist:
             ex_item = None
 
         try:
-            ap_item = ComparisonPrice.objects.get(id = cp_id, select_bidder = cpd_select.distributor, approver_status = 1, approver_user = request.user, is_draft = False)
+            ap_item = ComparisonPrice.objects.get(id = cp_id, select_bidder = cpd_select.distributor, approver_status = 1, approver_user = request.user, is_draft = False, is_cancel = False)
             if(ap_item):
                 isApprover = True
         except ComparisonPrice.DoesNotExist:
@@ -5564,7 +5635,7 @@ def printCPApprove(request, cp_id, isFromHome):
     if permiss_cm and in_company:
         try:
             #ดึงข้อมูล PurchaseOrder
-            isApproverSpecial = ComparisonPrice.objects.filter(id = cp_id, examiner_status = 2, approver_status = 2, special_approver_status = 1, is_special_approve_cm = True, is_draft = False, branch_company__code__in = permiss_cm).exists() #หาสถานะรอดำเนินการของผู้อนุมัติ
+            isApproverSpecial = ComparisonPrice.objects.filter(id = cp_id, examiner_status = 2, approver_status = 2, special_approver_status = 1, is_special_approve_cm = True, is_draft = False, is_cancel = False, branch_company__code__in = permiss_cm).exists() #หาสถานะรอดำเนินการของผู้อนุมัติ
         except ComparisonPrice.DoesNotExist:
             pass
 

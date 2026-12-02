@@ -373,8 +373,8 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         form = response.context['form']
         for name in ('vat_type', 'credit', 'address_company'):
             self.assertTrue(form.fields[name].disabled, name)
-        #ผู้อนุมัติยังเลือกใหม่ได้ (ฉบับแก้ไข)
-        self.assertFalse(form.fields['approver_user'].disabled)
+        #ผู้อนุมัติก็ล็อก (ฉบับแก้ไขเปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบเท่านั้น)
+        self.assertTrue(form.fields['approver_user'].disabled)
 
     def test_credit_and_address_locked_for_po_from_cp(self):
         po, item = self._create_po(self.cp)
@@ -520,16 +520,18 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         response = self.client.get(url)
         self.assertFalse(response.context['isEditApproverUserPO'])
 
-    def test_re_approve_po_from_cp_approver_user_editable(self):
+    def test_re_approve_po_from_cp_approver_user_locked(self):
         self._join_purchasing()
         po, item = self._create_po(self.cp)
         self._mark_re_approve(po)
         url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
         response = self.client.get(url)
-        self.assertTrue(response.context['isEditApproverUserPO'])
-        self.assertTrue(response.context['form'].fields['approver_user'].required)
+        self.assertFalse(response.context['isEditApproverUserPO'])
+        self.assertTrue(response.context['form'].fields['approver_user'].disabled)
+        #แสดงผู้อนุมัติแบบล็อก (ไม่ซ่อนช่อง)
+        self.assertNotContains(response, "$('#div_id_approver_user').hide();")
 
-    def test_re_approve_po_from_cp_saves_approver_user_change(self):
+    def test_re_approve_po_from_cp_ignores_approver_user_change(self):
         self._join_purchasing()
         other = self._make_other_approver()
         po, item = self._create_po(self.cp)
@@ -567,6 +569,6 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         response = self.client.post(url, data=post_data)
         self.assertEqual(response.status_code, 302)
         po.refresh_from_db()
-        self.assertEqual(po.approver_user_id, other.id)
-        #ราคาล็อกตามใบเปรียบเทียบ (เปลี่ยนได้ทางปุ่มดึงข้อมูลเท่านั้น) ผู้อนุมัติยังเปลี่ยนได้
+        #ผู้อนุมัติและราคาล็อกตามใบเปรียบเทียบ (เปลี่ยนได้ทางปุ่มดึงข้อมูลเท่านั้น)
+        self.assertNotEqual(po.approver_user_id, other.id)
         self.assertEqual(po.amount, Decimal('107.00'))

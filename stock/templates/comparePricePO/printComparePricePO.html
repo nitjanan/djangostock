@@ -289,11 +289,31 @@
                     บันทึกแบบร่าง
                 </button>
                 {% endif %}
-                <button type="submit" name="btnSaveAndSend" id="btnSaveAndSend" class="btn btn-primary hidden-print">
+                <button type="submit" name="btnSaveAndSend" id="btnSaveAndSend" class="btn btn-primary hidden-print btn-cp-send">
                     <i class="fas fa-paper-plane"></i>
                     บันทึกและส่งอนุมัติ
                 </button>
+                {% if canSendWithPO %}
+                {# ฉบับแก้ไข: ส่งอนุมัติใบเปรียบเทียบ + ขอเปลี่ยนแปลงและดึงข้อมูลไปที่ใบสั่งซื้อที่ผูกอยู่ (อนุมัติตามเมื่อใบเปรียบเทียบอนุมัติครบ) #}
+                <button type="submit" name="btnSaveAndSendWithPO" id="btnSaveAndSendWithPO" class="btn btn-success hidden-print btn-cp-send"
+                        title="ส่งอนุมัติใบเปรียบเทียบ แล้วขอเปลี่ยนแปลงและดึงข้อมูลไปที่ใบสั่งซื้อ จากนั้นไปหน้าแก้ไขใบสั่งซื้อ">
+                    <i class="fas fa-paper-plane"></i>
+                    บันทึกและส่งอนุมัติพร้อมแก้ใบสั่งซื้อ
+                </button>
+                {% endif %}
             </div>
+            {% if linkedPOs %}
+            <div class="hidden-print small mt-1" id="cp-linked-pos">
+                <span class="text-muted">ใบสั่งซื้อที่ผูกอยู่:</span>
+                {% for lp in linkedPOs %}
+                    {% if lp.skip_reason %}
+                    <span class="badge badge-secondary" title="{{ lp.skip_reason }}">{{ lp.po.ref_no }} ไม่แก้: {{ lp.skip_reason }}</span>
+                    {% else %}
+                    <span class="badge badge-success">{{ lp.po.ref_no }} จะแก้ตามใบเปรียบเทียบ</span>
+                    {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
             <div id="cp-amount-summary" class="cp-amount-summary d-none" role="alert"></div>
             <button type="button" class="btn btn-outline-info hidden-print" onclick="printCPFromShowPage();">
                 <i class="fas fa-print"></i>
@@ -353,7 +373,7 @@
             .append('<i class="fas fa-exclamation-circle mr-1"></i>', document.createTextNode('ไม่สามารถบันทึกและส่งอนุมัติได้: ' + msg));
     }
     //บันทึกและส่งอนุมัติ: ยอดไม่ถึงเกณฑ์ไม่ให้บันทึก (บันทึกแบบร่างได้)
-    $('#btnSaveAndSend').on('click', function (e) {
+    $('.btn-cp-send').on('click', function (e) {
         var msg = updateAmountUnderMin();
         if (!msg) return;
         e.preventDefault();
