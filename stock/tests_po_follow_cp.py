@@ -2,6 +2,7 @@ import datetime
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
+from django.utils import timezone
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -341,7 +342,7 @@ class SubmitFollowCPTestCase(TestCase):
         self.cp = ComparisonPrice.objects.create(
             organizer=self.user, branch_company=self.branch, address_company=self.address,
             select_bidder=self.distributor, approver_user=self.cp_approver, ref_no='CP-SUBMIT-1',
-            examiner_status_id=2, approver_status_id=2, is_draft=False,
+            examiner_status_id=2, approver_status_id=2, is_draft=False, approver_update=timezone.now(),
         )
         self.cpd = ComparisonPriceDistributor.objects.create(
             cp=self.cp, distributor=self.distributor, credit=self.credit, vat_type=self.vat_type,
@@ -362,9 +363,11 @@ class SubmitFollowCPTestCase(TestCase):
         self.po.refresh_from_db()
         self.item = PurchaseOrderItem.objects.get(po=self.po)
 
-    def _revise(self, po=None):
-        """สถานะหลัง requestPOReApprove: ฉบับแก้ไข รออนุมัติ แบบร่าง"""
+    def _revise(self, po=None, requested_at=None):
+        """สถานะหลัง requestPOReApprove: ฉบับแก้ไข รออนุมัติ แบบร่าง
+        ค่าเริ่มต้น: ขอเปลี่ยนแปลงก่อนที่ใบเปรียบเทียบจะอนุมัติครบ (ใบเปรียบเทียบอนุมัติในรอบนี้)"""
         po = po or self.po
+        po.re_approve_requested_at = requested_at or (timezone.now() - datetime.timedelta(hours=1))
         po.is_re_approve = True
         po.approver_status_id = 1
         po.is_draft = True
@@ -542,3 +545,58 @@ class SubmitFollowCPTestCase(TestCase):
         self.assertEqual(self.po.approver_status_id, 2)
         self.assertFalse(self.po.is_draft)
         self.assertFalse(self.po.is_wait_cp)
+
+    def test_rejected_po_resubmitted_without_cp_change_goes_to_approver(self):
+        #ใบเปรียบเทียบอนุมัติก่อนที่ใบสั่งซื้อจะขอเปลี่ยนแปลง ใบตรงกัน -> ต้องส่งให้ผู้อนุมัติใบสั่งซื้อ ไม่อนุมัติเอง
+        self._revise(requested_at=timezone.now() + datetime.timedelta(hours=1))
+        response = self.client.post(self._url(), data=self._post_data())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_cp_approved_after_po_revision_auto_approves(self):
+        self._revise()
+        response = self.client.post(self._url(), data=self._post_data())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertTrue(self.po.auto_approved_by_cp)
+
+    def test_request_po_re_approve_sets_requested_at(self):
+        PurchaseOrder.objects.filter(pk=self.po.pk).update(
+            approver_status_id=3, is_draft=False, auto_approved_by_cp=True, is_re_approve=False,
+        )
+        User.objects.filter(pk=self.user.pk).update(is_superuser=True)
+        before = timezone.now()
+        response = self.client.post(reverse('requestPOReApprove', kwargs={'po_id': self.po.id}))
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertTrue(self.po.is_re_approve)
+        self.assertIsNotNone(self.po.re_approve_requested_at)
+        self.assertGreaterEqual(self.po.re_approve_requested_at, before)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_cp_without_final_approver_goes_to_approver(self):
+        ComparisonPrice.objects.filter(pk=self.cp.pk).update(approver_user=None)
+        self._revise()
+        response = self.client.post(self._url(), data=self._post_data())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_special_cp_auto_approve_uses_special_approver(self):
+        special = User.objects.create_user(username='submit_follow_special', password='password')
+        ComparisonPrice.objects.filter(pk=self.cp.pk).update(
+            is_special_approve_cm=True, special_approver_user=special, special_approver_status_id=2,
+            special_approver_update=timezone.now(),
+        )
+        self._revise()
+        response = self.client.post(self._url(), data=self._post_data())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertEqual(self.po.approver_user, special)

@@ -3627,6 +3627,8 @@ def requestPOReApprove(request, po_id):
         po.approver_status_id = 1
         po.approver_update = None
         po.reject_reason = None
+        po.re_approve_requested_at = timezone.now()
+        po.auto_approved_by_cp = False
         po.is_re_approve = True
         po.is_draft = True
         po.save()
@@ -3725,7 +3727,6 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
             #ตรวจความตรงกันจากข้อมูลที่บันทึกแล้ว (รายการอยู่ในฐานข้อมูลหลัง formset.save) จึงบันทึกทั้งหมดใน transaction เดียว
             #ถ้าไม่ผ่าน (blocked_*) rollback ทั้งหมด ไม่มีอะไรถูกบันทึก
             followCP = inReApprove and po_data.cp_id is not None and not isDraft
-            blockedMsg = None
             with transaction.atomic():
                 # save ราคาใบ po
                 price = price_form.save(commit=False)
@@ -3742,6 +3743,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
                     #เปิดให้ผู้อนุมัติ อนุมัติรายการใหม่
                     price.approver_status_id = 1
                     price.approver_update = None
+                    price.auto_approved_by_cp = False
                     #เปลี่ยนสถานะยกเลิก เป็นรายการปกติ
                     price.is_cancel = False
                     price.cancel_reason = None

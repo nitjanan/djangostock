@@ -1575,6 +1575,8 @@ class PurchaseOrder(models.Model):
     po_type = models.ForeignKey(BasePOType, on_delete=models.CASCADE, blank=True, null=True)
     is_draft = models.BooleanField(default=True) #บันทึกแบบร่าง ยังไม่ส่งไปหาผู้อนุมัติ
     is_wait_cp = models.BooleanField(default=False) #ฉบับแก้ไขที่ตรงกับใบเปรียบเทียบ รอใบเปรียบเทียบอนุมัติแล้วอนุมัติตามอัตโนมัติ
+    re_approve_requested_at = models.DateTimeField(null=True, blank=True) #เวลาที่กดขอเปลี่ยนแปลงรายละเอียดรายการ (ฉบับแก้ไข) รอบล่าสุด
+    auto_approved_by_cp = models.BooleanField(default=False) #อนุมัติอัตโนมัติตามใบเปรียบเทียบราคา ไม่ได้มีผู้อนุมัติใบสั่งซื้อกดเอง
 
     def save(self, *args, **kwargs):
         if self.address_company is None:

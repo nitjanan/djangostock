@@ -224,6 +224,9 @@
                         {% endif %}
                         {% if po.approver_user %}
                           <p class="line75">{{po.approver_user}}</p>
+                          {% if po.auto_approved_by_cp and po.approver_status_id == 2 %}
+                            <p class="line75"><small>อนุมัติอัตโนมัติตามใบเปรียบเทียบราคา {{ po.cp.ref_no }}</small></p>
+                          {% endif %}
                         {% endif %}
                     </p>
                     {% if po.reject_reason %}

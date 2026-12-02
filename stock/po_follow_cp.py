@@ -104,6 +104,20 @@ def cp_blocked(cp):
     return bool(cp.is_special_approve_cm and cp.special_approver_status_id == 3)
 
 
+def cp_final_approved_at(cp):
+    """เวลาที่ผู้อนุมัติคนสุดท้ายของใบเปรียบเทียบอนุมัติ (ผู้อนุมัติพิเศษถ้ายอดเกิน ไม่งั้นผู้อนุมัติ)"""
+    return cp.special_approver_update if cp.is_special_approve_cm else cp.approver_update
+
+
+def cp_approved_during_revision(po, cp):
+    """ใบเปรียบเทียบอนุมัติครบหลังจากกดขอเปลี่ยนแปลงใบสั่งซื้อรอบนี้ และมีผู้อนุมัติ
+    (กันใบที่ถูกปฏิเสธแล้วขอแก้ แต่ไม่ได้เปลี่ยนอะไร แล้วอนุมัติเองโดยข้ามผู้อนุมัติใบสั่งซื้อ)"""
+    approved_at = cp_final_approved_at(cp)
+    if po.re_approve_requested_at is None or approved_at is None or cp_final_approver(cp) is None:
+        return False
+    return approved_at >= po.re_approve_requested_at
+
+
 def approve_po_by_cp(po, cp):
     """ตั้งฟิลด์ให้ใบสั่งซื้ออนุมัติแล้วตามใบเปรียบเทียบที่อนุมัติครบ (ไม่ save)"""
     po.approver_status_id = 2
@@ -111,6 +125,7 @@ def approve_po_by_cp(po, cp):
     po.approver_update = timezone.now()
     po.is_draft = False
     po.is_wait_cp = False
+    po.auto_approved_by_cp = True
 
 
 def submit_po_follow_cp(po, cp):
@@ -121,12 +136,14 @@ def submit_po_follow_cp(po, cp):
         return 'blocked_cp'
     matches = po_matches_cp(po, cp)
     if cp_fully_approved(cp):
-        if matches:
+        po.auto_approved_by_cp = False
+        if matches and cp_approved_during_revision(po, cp):
             approve_po_by_cp(po, cp)
             return 'approved'
         po.is_draft = False
         po.is_wait_cp = False
         return 'sent'
+    po.auto_approved_by_cp = False
     if matches:
         po.is_draft = True
         po.is_wait_cp = True
