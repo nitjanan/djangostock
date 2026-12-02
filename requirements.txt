@@ -80,7 +80,7 @@ requests==2.32.3                  # stripe
 certifi==2021.5.30                # requests
 charset-normalizer==3.4.0         # requests
 idna==2.10                        # requests
-urllib3==2.2.3                    # requests
+urllib3==2.6.3                    # requests
 tzlocal==4.1                      # APScheduler
 tzdata==2021.5                    # tzlocal
 pytz-deprecation-shim==0.1.0.post0  # tzlocal
