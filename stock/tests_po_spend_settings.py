@@ -202,7 +202,7 @@ class SeedCategoryMapTestCase(TestCase):
 
         from django.apps import apps
 
-        migration = importlib.import_module("stock.migrations.0166_seed_po_spend_category_map")
+        migration = importlib.import_module("stock.migrations.0168_seed_po_spend_category_map")
         migration.seed(apps, None)
         return migration
 
