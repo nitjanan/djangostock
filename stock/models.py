@@ -1574,6 +1574,7 @@ class PurchaseOrder(models.Model):
     qr_code = models.ImageField(null=True, blank=True, upload_to = "qr_codes/",verbose_name="qr code")
     po_type = models.ForeignKey(BasePOType, on_delete=models.CASCADE, blank=True, null=True)
     is_draft = models.BooleanField(default=True) #บันทึกแบบร่าง ยังไม่ส่งไปหาผู้อนุมัติ
+    is_wait_cp = models.BooleanField(default=False) #ฉบับแก้ไขที่ตรงกับใบเปรียบเทียบ รอใบเปรียบเทียบอนุมัติแล้วอนุมัติตามอัตโนมัติ
 
     def save(self, *args, **kwargs):
         if self.address_company is None:

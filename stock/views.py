@@ -44,6 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
+from .po_follow_cp import cp_special_approver_users, sole_special_approver
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -2236,18 +2237,6 @@ def is_special_approver_cp(cp_id):
     bp = BasePermission.objects.get(codename='CASCP')
     return ComparisonPriceDistributor.objects.filter(cp = cp_id, is_select = True, amount__range=(bp.ap_amount_min, bp.ap_amount_max), cp__cm_type_id__isnull = True).exists()
 
-def cp_special_approver_users(cp):
-    """ผู้ที่อนุมัติคนที่ 2 (CASCP) ของใบเปรียบเทียบนี้ได้ เงื่อนไขเดียวกับตอนอนุมัติ:
-    ตำแหน่งมีสิทธิ CASCP ของบริษัทของใบ และผู้ใช้อยู่ในบริษัทนั้น"""
-    if not cp.branch_company_id:
-        return User.objects.none()
-    position_ids = PositionBasePermission.objects.filter(
-        base_permission__codename = 'CASCP', branch_company = cp.branch_company_id,
-    ).values('position_id')
-    return User.objects.filter(
-        userprofile__position_id__in = position_ids, userprofile__branch_company = cp.branch_company_id, is_active = True,
-    ).distinct().order_by('first_name')
-
 def searchExaminerAndApproverUser(request):
     if 'select_bidder_id' in request.GET and 'cp_id' in request.GET:
         select_bidder_id = request.GET.get('select_bidder_id')
@@ -4314,7 +4303,8 @@ def requestCPReApprove(request, cp_id):
         cp.examiner_update= None
         #ถ้าเป็นแบบพิเศษยอดเกิน 200,000
         if cp.is_special_approve_cm:
-            cp.special_approver_user = None
+            #ล็อกผู้อนุมัติพิเศษ ถ้าบริษัทมีผู้มีสิทธิ CASCP คนเดียว (มีหลายคนให้เลือกใหม่)
+            cp.special_approver_user = sole_special_approver(cp)
             cp.special_approver_status_id = 1
             cp.special_approver_update = None
         else:
@@ -5039,6 +5029,8 @@ def printComparePricePO(request, cp_id):
             isSpecialCP = is_special_approver_cp(cp.id)
             if isSpecialCP:
                 f_cp.special_approver_status_id = 1
+                if not f_cp.special_approver_user_id:
+                    f_cp.special_approver_user = sole_special_approver(f_cp)
                 f_cp.is_special_approve_cm = True
             else:
                 f_cp.special_approver_status_id = 4
