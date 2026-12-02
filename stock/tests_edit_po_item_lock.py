@@ -476,3 +476,72 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         self.assertEqual(response.status_code, 302)
         po.refresh_from_db()
         self.assertEqual(po.distributor_id, other.id)
+
+    # ---------- ผู้อนุมัติ: ฉบับแก้ไขของใบจากใบเปรียบเลือกผู้อนุมัติใหม่ได้ (ราคาเปลี่ยน ผู้อนุมัติอาจเป็นคนละคน) ----------
+
+    def _make_other_approver(self):
+        other = User.objects.create_user(username='other_approver_lock', password='password')
+        profile = UserProfile.objects.create(user=other, position=self.position)
+        profile.branch_company.add(self.branch)
+        return other
+
+    def _join_purchasing(self):
+        group, _ = Group.objects.get_or_create(name='จัดซื้อ')
+        self.user.groups.add(group)
+
+    def test_approver_user_not_editable_for_po_from_cp(self):
+        self._join_purchasing()
+        po, item = self._create_po(self.cp)
+        url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'False'})
+        response = self.client.get(url)
+        self.assertFalse(response.context['isEditApproverUserPO'])
+
+    def test_re_approve_po_from_cp_approver_user_editable(self):
+        self._join_purchasing()
+        po, item = self._create_po(self.cp)
+        self._mark_re_approve(po)
+        url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
+        response = self.client.get(url)
+        self.assertTrue(response.context['isEditApproverUserPO'])
+        self.assertTrue(response.context['form'].fields['approver_user'].required)
+
+    def test_re_approve_po_from_cp_saves_approver_user_change(self):
+        self._join_purchasing()
+        other = self._make_other_approver()
+        po, item = self._create_po(self.cp)
+        self._mark_re_approve(po)
+        url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
+        post_data = {
+            'purchaseorderitem_set-TOTAL_FORMS': '1',
+            'purchaseorderitem_set-INITIAL_FORMS': '1',
+            'purchaseorderitem_set-MIN_NUM_FORMS': '0',
+            'purchaseorderitem_set-MAX_NUM_FORMS': '1000',
+            'purchaseorderitem_set-0-id': item.id,
+            'purchaseorderitem_set-0-po': po.id,
+            'purchaseorderitem_set-0-item': self.req_item.id,
+            'purchaseorderitem_set-0-quantity': '5.0000',
+            'purchaseorderitem_set-0-unit': self.unit.id,
+            'purchaseorderitem_set-0-unit_price': '40.0000',
+            'purchaseorderitem_set-0-price': '200.00',
+            'total_price': '200.00',
+            'discount': '0.00',
+            'total_after_discount': '200.00',
+            'freight': '0.00',
+            'vat': '0.00',
+            'amount': '200.00',
+            'note': '',
+            'delivery': self.delivery.id,
+            'distributor': self.distributor.id,
+            'credit': self.credit.id,
+            'shipping': 'EMS',
+            'vat_type': self.vat_type.id,
+            'address_company': self.address.id,
+            'approver_user': other.id,
+            'due_receive_update': '2026-08-25',
+            'po_type': self.po_type.id,
+        }
+        response = self.client.post(url, data=post_data)
+        self.assertEqual(response.status_code, 302)
+        po.refresh_from_db()
+        self.assertEqual(po.approver_user_id, other.id)
+        self.assertEqual(po.amount, Decimal('200.00'))

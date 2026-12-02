@@ -2193,15 +2193,16 @@ def is_edit_po_id(user):
 def is_edit_approver_user_po(user):
     return user.groups.filter(name='แก้ไขผู้อนุมัติใบสั่งซื้อ').exists()
 
-def can_edit_approver_user_po(user, is_from_cp):
+def can_edit_approver_user_po(user, is_from_cp, is_re_approve=False):
     """ใครเลือก/แก้ผู้อนุมัติใบสั่งซื้อได้บ้าง
 
     - ใบสั่งซื้อที่ออกจากใบเปรียบเทียบราคา (CP) ปิดตายทุกคน เพราะ flow ดึง
       approver_user จากใบ CP มาใส่ให้อัตโนมัติอยู่แล้ว
+      ยกเว้นฉบับแก้ไข (is_re_approve) ที่แก้ราคาได้ ผู้อนุมัติอาจเป็นคนละคนกับใบ CP จึงเลือกใหม่ได้
     - ใบสั่งซื้อที่ออกจากใบขอซื้อ (PR) เปิดให้กลุ่ม 'จัดซื้อ' และกลุ่ม
       'แก้ไขผู้อนุมัติใบสั่งซื้อ' เลือกผู้อนุมัติเองได้
     """
-    if is_from_cp:
+    if is_from_cp and not is_re_approve:
         return False
     return is_edit_approver_user_po(user) or is_purchasing(user)
 
@@ -3664,9 +3665,11 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
     isEditPO = is_edit_po_id(request.user)
 
     #ผู้อนุมัติแก้ได้เฉพาะใบที่ออกจากใบขอซื้อ (PR) ใบที่ออกจาก CP ให้ readonly
+    #ยกเว้นฉบับแก้ไขของใบจาก CP (ราคาเปลี่ยนได้ ผู้อนุมัติอาจเป็นคนละคน) ให้เลือกผู้อนุมัติใหม่ได้
     isEditApproverUserPO = can_edit_approver_user_po(
         request.user,
-        PurchaseOrder.objects.filter(id = po_id, cp__isnull = False).exists(),
+        po_data.cp_id is not None,
+        is_re_approve = inReApprove,
     )
 
     #ดึง item ที่ทำใบ po แล้ว
