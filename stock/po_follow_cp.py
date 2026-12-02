@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from stock.models import (
     ComparisonPriceDistributor, ComparisonPriceItem, PositionBasePermission, PurchaseOrder, PurchaseOrderItem,
+    Receive, ReceiveItem,
 )
 
 
@@ -106,6 +107,12 @@ def cp_blocked(cp):
     return bool(cp.is_special_approve_cm and cp.special_approver_status_id == 3)
 
 
+def po_has_receipt(po):
+    """ใบสั่งซื้อมีการรับสินค้าแล้ว (ใบรับสินค้า หรือรายการรับสินค้าที่ผูกกับรายการของใบ)
+    ลบรายการใบสั่งซื้อจะลบรายการรับสินค้าตาม (CASCADE) จึงห้ามดึงข้อมูลทับ"""
+    return Receive.objects.filter(po=po).exists() or ReceiveItem.objects.filter(item__po=po).exists()
+
+
 def cp_final_approved_at(cp):
     """เวลาที่ผู้อนุมัติคนสุดท้ายของใบเปรียบเทียบอนุมัติ (ผู้อนุมัติพิเศษถ้ายอดเกิน ไม่งั้นผู้อนุมัติ)"""
     return cp.special_approver_update if cp.is_special_approve_cm else cp.approver_update
@@ -136,6 +143,13 @@ def submit_po_follow_cp(po, cp):
     po_matches_cp อ่านรายการจากฐานข้อมูล ต้องเรียกหลังบันทึกรายการของ po แล้ว"""
     if cp_blocked(cp):
         return 'blocked_cp'
+    #ฉบับแก้ไขเก่าที่ไม่รู้เวลาขอเปลี่ยนแปลง: ไม่รอและไม่อนุมัติเอง ส่งให้ผู้อนุมัติใบสั่งซื้อเสมอ
+    #(ผู้อนุมัติกดอนุมัติไม่ได้จนกว่าใบเปรียบเทียบอนุมัติครบ ตรวจใน editPOApprove)
+    if po.re_approve_requested_at is None:
+        po.auto_approved_by_cp = False
+        po.is_draft = False
+        po.is_wait_cp = False
+        return 'sent'
     matches = po_matches_cp(po, cp)
     if cp_fully_approved(cp):
         po.auto_approved_by_cp = False
@@ -159,12 +173,13 @@ def settle_waiting_pos(cp):
     - อนุมัติครบแต่ไม่เข้าเงื่อนไขข้างบน หรือถูกยกเลิก/ไม่อนุมัติ -> เลิกรอ คงแบบร่าง (ผู้จัดซื้อไปแก้/ส่งอนุมัติเอง)
     - ยังอนุมัติไม่ครบ -> ไม่แตะ
     save() ทีละใบ (ไม่ใช้ update()) เพื่อให้ audit log ของใบสั่งซื้อบันทึกการเปลี่ยนแปลง
-    ผู้เรียกควรอยู่ใน transaction.atomic() เดียวกับตอนบันทึกสถานะของใบเปรียบเทียบ"""
+    ผู้เรียกต้องอยู่ใน transaction.atomic() เดียวกับตอนบันทึกสถานะของใบเปรียบเทียบ และล็อกแถวใบเปรียบเทียบไว้ก่อน
+    (ลำดับล็อก: ใบเปรียบเทียบ -> ใบสั่งซื้อ เหมือน editPOItem / editPOApprove กัน deadlock)"""
     fully_approved = cp_fully_approved(cp)
     if not fully_approved and not cp_blocked(cp):
         return 0
     changed = 0
-    for po in PurchaseOrder.objects.filter(cp=cp, is_wait_cp=True, is_cancel=False):
+    for po in PurchaseOrder.objects.select_for_update().filter(cp=cp, is_wait_cp=True, is_cancel=False):
         if fully_approved and po_matches_cp(po, cp) and cp_approved_during_revision(po, cp):
             approve_po_by_cp(po, cp)
         else:
@@ -175,45 +190,3 @@ def settle_waiting_pos(cp):
         changed += 1
     return changed
 
-
-def backfill_special_and_po_approver(ComparisonPrice, PurchaseOrder, User, PositionBasePermission):
-    """เติมย้อนหลัง (ใช้ใน migration จึงรับ model class เข้ามา ใช้ได้ทั้ง model จริงและ historical model)
-    1) ใบเปรียบเทียบยอดเกินที่รออนุมัติคนที่ 2 แต่ยังไม่มีชื่อ -> ใส่ผู้อนุมัติพิเศษถ้ามีคนเดียว
-    2) ใบสั่งซื้อจากใบเปรียบเทียบที่รออนุมัติและยังไม่มีผู้อนุมัติ -> ใช้ผู้อนุมัติของใบเปรียบเทียบ
-    คืน (จำนวนใบเปรียบเทียบที่เติม, จำนวนใบสั่งซื้อที่เติม)"""
-    cp_count = 0
-    cps = ComparisonPrice.objects.filter(
-        is_special_approve_cm=True, special_approver_user__isnull=True,
-        special_approver_status_id=1, is_cancel=False,
-    )
-    for cp in cps:
-        if not cp.branch_company_id:
-            continue
-        position_ids = PositionBasePermission.objects.filter(
-            base_permission__codename='CASCP', branch_company=cp.branch_company_id,
-        ).values('position_id')
-        users = list(User.objects.filter(
-            userprofile__position_id__in=position_ids,
-            userprofile__branch_company=cp.branch_company_id,
-            is_active=True,
-        ).distinct()[:2])
-        if len(users) != 1:
-            continue
-        #ใช้ update() ไม่ผ่าน save() ไม่ให้ signal/audit และ auto_now ทำงานตอนเติมย้อนหลัง
-        ComparisonPrice.objects.filter(pk=cp.pk).update(special_approver_user=users[0])
-        cp.special_approver_user = users[0]
-        cp_count += 1
-
-    po_count = 0
-    pos = PurchaseOrder.objects.filter(
-        cp__isnull=False, approver_status_id=1, is_cancel=False, approver_user__isnull=True,
-    ).select_related('cp')
-    for po in pos:
-        cp = po.cp
-        approver_id = cp.special_approver_user_id if cp.is_special_approve_cm else cp.approver_user_id
-        if not approver_id:
-            continue
-        PurchaseOrder.objects.filter(pk=po.pk).update(approver_user_id=approver_id)
-        po_count += 1
-
-    return cp_count, po_count

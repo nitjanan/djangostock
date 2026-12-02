@@ -536,8 +536,13 @@
                 {% endif %}
               {% endfor %}
             </div>
-            {% if cpNotApproved %}
+            {% if cpBlocked %}
+              <div class="alert alert-danger py-2">ใบเปรียบเทียบราคา {{po.cp.ref_no}} ไม่อนุมัติหรือถูกยกเลิก</div>
+            {% elif cpNotApproved %}
               <div class="alert alert-warning py-2">ใบเปรียบเทียบราคา {{po.cp.ref_no}} ยังไม่อนุมัติ</div>
+            {% endif %}
+            {% if cpApprovedSendToApprover %}
+              <div class="alert alert-info py-2">ใบเปรียบเทียบราคาอนุมัติแล้ว กดบันทึกและส่งอนุมัติเพื่อส่งให้ผู้อนุมัติใบสั่งซื้อ</div>
             {% endif %}
             {% if cpMismatch %}
               <div class="alert alert-warning py-2">ราคา/รายการไม่ตรงกับใบเปรียบเทียบราคา กรุณาดึงข้อมูลใหม่ หรือส่งให้ผู้อนุมัติพิจารณา</div>

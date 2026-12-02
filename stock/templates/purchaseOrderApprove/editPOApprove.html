@@ -185,6 +185,9 @@
                           <span class="badge badge-danger">{{po.approver_status}}</span>
                         {% endif %}
                     </p>
+                    {% if isPermiss and cpBlocksApprove %}
+                      <p class="text-danger hidden-print">ยังอนุมัติไม่ได้ ใบเปรียบเทียบราคา {{po.cp.ref_no}} ยังไม่อนุมัติครบ</p>
+                    {% endif %}
                     {% if isPermiss and po.approver_status_id == 1%}
                     <div class="ps-approve-buttons" style="display: flex; gap: .5rem;">
                       <input id='submit' type='submit' name = 'status' value = 'อนุมัติ' class="btn btn-success btn hidden-print" onclick="return confirm('ต้องการอนุมัติใบสั่งซื้อนี้หรือไม่?');">

@@ -44,7 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
-from .po_follow_cp import cp_final_approver, selected_cpd, cp_special_approver_users,sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp
+from .po_follow_cp import cp_final_approver, selected_cpd, cp_special_approver_users,sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp, cp_blocked, cp_approved_during_revision, po_has_receipt
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -3664,6 +3664,10 @@ def pullPOFromComparisonPrice(request, po_id):
         forbidden = check(po)
         if forbidden:
             return forbidden
+        #ลบรายการใบสั่งซื้อจะลบรายการรับสินค้าตาม (CASCADE) ใบที่รับของแล้วจึงดึงข้อมูลทับไม่ได้
+        if po_has_receipt(po):
+            messages.error(request, 'ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคาได้ เนื่องจากใบสั่งซื้อนี้มีการรับสินค้าแล้ว')
+            return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
         cp = po.cp
         cpd = selected_cpd(cp)
         if cpd is None:
@@ -3784,6 +3788,11 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
             #ถ้าไม่ผ่าน (blocked_*) rollback ทั้งหมด ไม่มีอะไรถูกบันทึก
             followCP = inReApprove and po_data.cp_id is not None and not isDraft
             with transaction.atomic():
+                #ล็อกแถวใบเปรียบเทียบก่อนเขียนใบสั่งซื้อ (ลำดับล็อก CP -> PO เหมือน printCPApprove/ยกเลิก CP กัน deadlock)
+                #กันใบเปรียบเทียบเปลี่ยนสถานะระหว่างตัดสินผล submit_po_follow_cp และกันเขียนทับสถานะอนุมัติที่เพิ่งบันทึก
+                locked_cp = None
+                if po_data.cp_id:
+                    locked_cp = ComparisonPrice.objects.select_for_update().filter(id = po_data.cp_id).first()
                 # save ราคาใบ po
                 price = price_form.save(commit=False)
                 #คงราคาเดิมไว้ ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
@@ -3825,13 +3834,10 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
                     rate_contact.save()
 
                 po_form = form.save()
-                #แก้เลขที่ผูก cp po_ref_no
-                try:
-                    cp = ComparisonPrice.objects.get(id = po_form.cp_id)
-                    cp.po_ref_no = po_form.ref_no
-                    cp.save()
-                except ComparisonPrice.DoesNotExist:
-                    pass
+                #แก้เลขที่ผูก cp po_ref_no (บันทึกเฉพาะช่องนี้ ไม่เขียนทับสถานะอนุมัติของใบเปรียบเทียบ)
+                if locked_cp is not None:
+                    locked_cp.po_ref_no = po_form.ref_no
+                    locked_cp.save(update_fields = ['po_ref_no'])
 
                 # save po item
                 #ไม่บันทึกการแก้ไขรายการสินค้า ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
@@ -3888,12 +3894,12 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
                         pass
                     obj.delete()
                 formset.save_m2m()
-                if followCP:
-                    cp_outcome = submit_po_follow_cp(price, price.cp)
+                if followCP and locked_cp is not None:
+                    cp_outcome = submit_po_follow_cp(price, locked_cp)
                     if cp_outcome == 'blocked_mismatch':
                         blockedMsg = 'ราคา/รายการไม่ตรงกับใบเปรียบเทียบราคา ต้องรอใบเปรียบเทียบอนุมัติก่อน หรือกดดึงข้อมูลจากใบเปรียบเทียบราคา'
                     elif cp_outcome == 'blocked_cp':
-                        blockedMsg = 'ใบเปรียบเทียบราคา %s ไม่อนุมัติหรือถูกยกเลิก ไม่สามารถส่งอนุมัติใบสั่งซื้อได้' % (price.cp.ref_no,)
+                        blockedMsg = 'ใบเปรียบเทียบราคา %s ไม่อนุมัติหรือถูกยกเลิก ไม่สามารถส่งอนุมัติใบสั่งซื้อได้' % (locked_cp.ref_no,)
                     if blockedMsg:
                         transaction.set_rollback(True)
                     else:
@@ -3962,9 +3968,16 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
         'canSaveDraft':canSaveDraft,
         #ใบสั่งซื้อจากใบเปรียบเทียบราคาที่ใบเปรียบเทียบยังอนุมัติไม่ครบ / ฉบับแก้ไขที่ไม่ตรงกับใบเปรียบเทียบ
         'cpNotApproved': po.cp_id is not None and not cp_fully_approved(po.cp),
+        'cpBlocked': po.cp_id is not None and cp_blocked(po.cp),
         'cpMismatch': inReApprove and po.cp_id is not None and not po_matches_cp(po, po.cp),
-        #ปุ่มดึงข้อมูลจากใบเปรียบเทียบราคา (เฉพาะฉบับแก้ไขที่มาจากใบเปรียบเทียบที่ยังไม่ยกเลิก)
-        'canPullFromCP': bool(inReApprove and po.cp_id and not po.cp.is_cancel),
+        #ฉบับแก้ไขแบบร่างที่ตรงกับใบเปรียบเทียบที่อนุมัติครบแล้ว แต่ใบเปรียบเทียบไม่ได้อนุมัติในรอบนี้ (หรือฉบับแก้ไขเก่าไม่มีเวลาขอเปลี่ยนแปลง)
+        #ส่งแล้วไม่อนุมัติอัตโนมัติ ต้องไปให้ผู้อนุมัติใบสั่งซื้อ
+        'cpApprovedSendToApprover': bool(
+            inReApprove and po.is_draft and po.cp_id and cp_fully_approved(po.cp)
+            and po_matches_cp(po, po.cp) and not cp_approved_during_revision(po, po.cp)
+        ),
+        #ปุ่มดึงข้อมูลจากใบเปรียบเทียบราคา (เฉพาะฉบับแก้ไขที่มาจากใบเปรียบเทียบที่ยังไม่ยกเลิก และยังไม่มีการรับสินค้า)
+        'canPullFromCP': bool(inReApprove and po.cp_id and not po.cp.is_cancel and not po_has_receipt(po)),
         #เช็ควงเงินเฉพาะปุ่มบันทึกและส่งอนุมัติ (มีเฉพาะใบที่ยังรออนุมัติ)
         'poAmountMax': po_amount_max_without_cp(po) if canSaveDraft else None,
         'itemList':itemList,
@@ -4095,15 +4108,24 @@ def editPOApprove(request, po_id, isFromHome):
         if reject_reason is False:
             return redirect('editPOApprove', po_id = po_id, isFromHome = isFromHome)
 
-        obj = PurchaseOrder.objects.get(id = po_id)
-        #ผู้อนุมัติ
-        if(isPermiss):
-            obj.approver_status = status
-            obj.approver_user_id = request.user.id
-            obj.approver_update = datetime.datetime.now()
-            if reject_reason:
-                obj.reject_reason = reject_reason
-        obj.save()
+        with transaction.atomic():
+            #ใบสั่งซื้อจากใบเปรียบเทียบราคา อนุมัติได้เมื่อใบเปรียบเทียบอนุมัติครบแล้วเท่านั้น (ไม่อนุมัติ/ปฏิเสธได้เสมอ)
+            #ล็อกแถวใบเปรียบเทียบก่อนใบสั่งซื้อ (ลำดับเดียวกับ printCPApprove) กันใบเปรียบเทียบถูกขอเปลี่ยนแปลงระหว่างตรวจ
+            if po.cp_id and status.id == 2:
+                locked_cp = ComparisonPrice.objects.select_for_update().filter(id = po.cp_id).first()
+                if locked_cp is not None and not cp_fully_approved(locked_cp):
+                    messages.error(request, 'ยังอนุมัติไม่ได้ ใบเปรียบเทียบราคา %s ยังไม่อนุมัติครบ' % (locked_cp.ref_no,))
+                    return redirect('editPOApprove', po_id = po_id, isFromHome = isFromHome)
+
+            obj = PurchaseOrder.objects.get(id = po_id)
+            #ผู้อนุมัติ
+            if(isPermiss):
+                obj.approver_status = status
+                obj.approver_user_id = request.user.id
+                obj.approver_update = datetime.datetime.now()
+                if reject_reason:
+                    obj.reject_reason = reject_reason
+            obj.save()
         return redirect('editPOApprove', po_id = po_id, isFromHome = isFromHome)
 
     #อนุมัติแล้ว แสดงปุ่มรายการถัดไปแทนปุ่มปริ้น
@@ -4115,6 +4137,8 @@ def editPOApprove(request, po_id, isFromHome):
                 'po':po,
                 'items':items,
                 'isPermiss':isPermiss,
+                #ใบสั่งซื้อจากใบเปรียบเทียบราคาที่ใบเปรียบเทียบยังอนุมัติไม่ครบ กดอนุมัติไม่ได้ (ไม่อนุมัติได้)
+                'cpBlocksApprove': bool(po.cp_id and po.approver_status_id == 1 and not cp_fully_approved(po.cp)),
                 'isFromHome':isFromHome,
                 'next_po':next_po,
                 'new_pr':new_pr,
@@ -5225,10 +5249,14 @@ def showComparePricePO(request, cp_id, mode):
         if cancel_form.is_valid():
             cc = cancel_form.save(commit=False)
             if cc.cancel_reason is not None:
-                cc.is_cancel = True
                 with transaction.atomic():
-                    cc.save()
-                    settle_waiting_pos(cc)
+                    #ล็อกแถวใบเปรียบเทียบก่อน (ลำดับ CP -> PO) แล้วแก้เฉพาะช่องยกเลิกบนแถวล่าสุด
+                    #ไม่ save instance ที่โหลดไว้ก่อน ซึ่งอาจเขียนทับสถานะอนุมัติที่คนอื่นเพิ่งบันทึก
+                    locked_cp = ComparisonPrice.objects.select_for_update().get(id = cp.id)
+                    locked_cp.cancel_reason = cc.cancel_reason
+                    locked_cp.is_cancel = True
+                    locked_cp.save()
+                    settle_waiting_pos(locked_cp)
                 #rePOItemIsUse(po_id)#หากยกเลิกรายการ เช็ค item และนำใบขอซื้อกลับมาทำใหม่
             return redirect('showComparePricePO', cp_id = cp_id , mode = mode)
 
@@ -5612,31 +5640,33 @@ def printCPApprove(request, cp_id, isFromHome):
         if reject_reason is False:
             return redirect('printCPApprove', cp_id = cp_id, isFromHome = isFromHome)
 
-        obj = ComparisonPrice.objects.get(id = cp_id)
-        if reject_reason and (isApprover or isExaminer or isApproverSpecial):
-            obj.reject_reason = reject_reason
-        #ผู้อนุมัติ
-        if(isApprover and isExaminer):
-            obj.examiner_status = status
-            obj.examiner_user_id = request.user.id
-            obj.examiner_update = datetime.datetime.now()
-
-            obj.approver_status = status
-            obj.approver_user_id = request.user.id
-            obj.approver_update = datetime.datetime.now()
-        elif(isApprover):
-            obj.approver_status = status
-            obj.approver_user_id = request.user.id
-            obj.approver_update = datetime.datetime.now()
-        elif(isExaminer):
-            obj.examiner_status = status
-            obj.examiner_user_id = request.user.id
-            obj.examiner_update = datetime.datetime.now()
-        elif(isApproverSpecial):
-            obj.special_approver_status = status
-            obj.special_approver_user_id = request.user.id
-            obj.special_approver_update = datetime.datetime.now()
+        #ล็อกแถวใบเปรียบเทียบก่อนแก้สถานะ (ลำดับล็อก CP -> PO: settle_waiting_pos ล็อกใบสั่งซื้อทีหลัง กัน deadlock)
+        #และแก้บนแถวล่าสุด ไม่เขียนทับการเปลี่ยนแปลงที่เพิ่ง commit
         with transaction.atomic():
+            obj = ComparisonPrice.objects.select_for_update().get(id = cp_id)
+            if reject_reason and (isApprover or isExaminer or isApproverSpecial):
+                obj.reject_reason = reject_reason
+            #ผู้อนุมัติ
+            if(isApprover and isExaminer):
+                obj.examiner_status = status
+                obj.examiner_user_id = request.user.id
+                obj.examiner_update = datetime.datetime.now()
+
+                obj.approver_status = status
+                obj.approver_user_id = request.user.id
+                obj.approver_update = datetime.datetime.now()
+            elif(isApprover):
+                obj.approver_status = status
+                obj.approver_user_id = request.user.id
+                obj.approver_update = datetime.datetime.now()
+            elif(isExaminer):
+                obj.examiner_status = status
+                obj.examiner_user_id = request.user.id
+                obj.examiner_update = datetime.datetime.now()
+            elif(isApproverSpecial):
+                obj.special_approver_status = status
+                obj.special_approver_user_id = request.user.id
+                obj.special_approver_update = datetime.datetime.now()
             obj.save()
             settle_waiting_pos(obj)
         return redirect('printCPApprove', cp_id = cp_id, isFromHome = isFromHome)
