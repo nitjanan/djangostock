@@ -463,7 +463,16 @@ class SubmitFollowCPTestCase(TestCase):
         return data
 
     def _mismatch_data(self, draft=False):
+        """ค่าที่ต่างจากใบเปรียบเทียบ (ใบจากใบเปรียบเทียบล็อกรายการ/ราคา ค่าที่ส่งมาจึงไม่ถูกบันทึก)"""
         return self._post_data(quantity='2.0000', unit_price='50.0000', price='100.00', draft=draft)
+
+    def _change_cp_price(self):
+        """แก้ราคาในใบเปรียบเทียบ (5 x 30 = 160.50) ใบสั่งซื้อเดิม (5 x 20 = 107) จึงไม่ตรงกับใบเปรียบเทียบ"""
+        ComparisonPriceDistributor.objects.filter(pk=self.cpd.pk).update(
+            total_price=Decimal('150.00'), total_after_discount=Decimal('150.00'),
+            vat=Decimal('10.50'), amount=Decimal('160.50'),
+        )
+        ComparisonPriceItem.objects.filter(bidder=self.cpd).update(unit_price=Decimal('30'), price=Decimal('150.00'))
 
     def _assert_nothing_saved(self):
         self.po.refresh_from_db()
@@ -490,6 +499,7 @@ class SubmitFollowCPTestCase(TestCase):
         self.assertFalse(self.po.is_wait_cp)
 
     def test_cp_approved_mismatch_sent_to_approver(self):
+        self._change_cp_price()
         self._revise()
         response = self.client.post(self._url(), data=self._mismatch_data())
         self.assertEqual(response.status_code, 302)
@@ -498,7 +508,21 @@ class SubmitFollowCPTestCase(TestCase):
         self.assertEqual(self.po.approver_status_id, 1)
         self.assertFalse(self.po.is_draft)
         self.assertFalse(self.po.is_wait_cp)
-        self.assertEqual(self.item.quantity, Decimal('2.0000'))
+        #รายการล็อกตามใบเปรียบเทียบ ค่าที่ส่งมาไม่ถูกบันทึก
+        self.assertEqual(self.item.quantity, Decimal('5.0000'))
+
+    def test_posted_item_changes_ignored_po_still_follows_cp(self):
+        #ส่งค่ารายการ/ราคาที่ต่างจากใบเปรียบเทียบมา แต่ใบล็อกไว้ จึงยังตรงกับใบเปรียบเทียบ -> รอใบเปรียบเทียบ
+        self.cp.approver_status_id = 1
+        self.cp.save()
+        self._revise()
+        response = self.client.post(self._url(), data=self._mismatch_data())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertTrue(self.po.is_wait_cp)
+        self.assertEqual(self.item.quantity, Decimal('5.0000'))
+        self.assertEqual(self.po.amount, Decimal('107.00'))
 
     def test_cp_pending_and_match_waits(self):
         self.cp.approver_status_id = 1
@@ -512,6 +536,7 @@ class SubmitFollowCPTestCase(TestCase):
         self.assertEqual(self.po.approver_status_id, 1)
 
     def test_cp_pending_mismatch_blocked(self):
+        self._change_cp_price()
         self.cp.approver_status_id = 1
         self.cp.save()
         self._revise()
@@ -1237,6 +1262,10 @@ class ReviseOnlyCPScenarioTestCase(TestCase):
         SubmitFollowCPTestCase.setUp(self)
         purchasing, _ = Group.objects.get_or_create(name='จัดซื้อ')
         self.user.groups.add(purchasing)
+        #หน้าอนุมัติใบเปรียบเทียบ (printCPApprove) ต้องมีสิทธิ CASCP ในระบบ
+        BasePermission.objects.get_or_create(
+            codename='CASCP', defaults={'name': 'special', 'ap_amount_min': Decimal('200000'), 'ap_amount_max': Decimal('99999999')},
+        )
         #ผู้ตรวจสอบ = ผู้อนุมัติใบเปรียบเทียบคนเดียวกัน (printCPApprove ตั้งทั้งสองขั้นในครั้งเดียว)
         self.cp.examiner_user = self.cp_approver
         self.cp.approver_update = timezone.now() - datetime.timedelta(days=2)
@@ -1265,12 +1294,16 @@ class ReviseOnlyCPScenarioTestCase(TestCase):
         self.assertTrue(self.po.is_draft)
         self.assertIsNotNone(self.po.re_approve_requested_at)
 
-    def _revise_cp_prices_and_submit(self):
-        """ขอเปลี่ยนแปลงใบเปรียบเทียบ แล้วแก้ราคาเป็น 5 x 30 = 160.50 และกดส่งอนุมัติ (ใบเปรียบเทียบรออนุมัติ)"""
+    def _revise_cp_prices_and_submit(self, change_price=True):
+        """ขอเปลี่ยนแปลงใบเปรียบเทียบ แล้วแก้ราคาเป็น 5 x 30 = 160.50 (ถ้า change_price) และกดส่งอนุมัติ (ใบเปรียบเทียบรออนุมัติ)"""
         response = self.client.post(reverse('requestCPReApprove', args=(self.cp.id,)))
         self.assertEqual(response.status_code, 302)
         self.cp.refresh_from_db()
         self.assertEqual(self.cp.approver_status_id, 1)
+        if not change_price:
+            self.cp.is_draft = False
+            self.cp.save()
+            return
         ComparisonPriceDistributor.objects.filter(pk=self.cpd.pk).update(
             total_price=Decimal('150.00'), total_after_discount=Decimal('150.00'),
             vat=Decimal('10.50'), amount=Decimal('160.50'),
@@ -1370,3 +1403,42 @@ class ReviseOnlyCPScenarioTestCase(TestCase):
         self.assertEqual(self.po.approver_status_id, 2)
         self.assertEqual(self.po.amount, Decimal('107.00'))
         self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_both_revised_price_unchanged_po_first_auto_approves(self):
+        #ขอเปลี่ยนแปลงทั้งใบสั่งซื้อ (ก่อน) และใบเปรียบเทียบ ราคา/ผู้จำหน่ายไม่เปลี่ยน -> ใบเปรียบเทียบอนุมัติแล้ว ใบสั่งซื้ออนุมัติเอง
+        self._request_po_change()
+        self._revise_cp_prices_and_submit(change_price=False)
+        self.client.post(self._url(), data=self._post_data())
+        self.po.refresh_from_db()
+        self.assertTrue(self.po.is_wait_cp)
+        self._approve_cp()
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertTrue(self.po.auto_approved_by_cp)
+
+    def test_both_revised_price_unchanged_cp_approved_before_po_request(self):
+        #ใบเปรียบเทียบขอเปลี่ยนแปลงและอนุมัติเสร็จก่อน แล้วจึงกดขอเปลี่ยนแปลงใบสั่งซื้อ
+        #ใบเปรียบเทียบอนุมัติหลังการอนุมัติเดิมของใบสั่งซื้อ -> ใบสั่งซื้ออนุมัติเอง
+        self._revise_cp_prices_and_submit(change_price=False)
+        self._approve_cp()
+        self._request_po_change()
+        self.assertIsNotNone(self.po.re_approve_prev_decision_at)
+        self.client.post(self._url(), data=self._post_data())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertTrue(self.po.auto_approved_by_cp)
+        self.assertEqual(self.po.approver_user, self.cp_approver)
+
+    def test_po_rejected_after_cp_approval_resubmit_goes_to_po_approver(self):
+        #กฎ B: ผู้อนุมัติใบสั่งซื้อปฏิเสธหลังใบเปรียบเทียบอนุมัติ แล้วผู้จัดซื้อขอเปลี่ยนแปลงและส่งใหม่โดยไม่แก้ใบเปรียบเทียบ
+        #-> ไม่อนุมัติเอง ต้องกลับไปที่ผู้อนุมัติใบสั่งซื้อ
+        PurchaseOrder.objects.filter(pk=self.po.pk).update(approver_status_id=1)
+        approve_url = reverse('editPOApprove', kwargs={'po_id': self.po.id, 'isFromHome': 'False'})
+        self.client.post(approve_url, data={'status': 'ไม่อนุมัติ', 'reject_reason': 'ที่อยู่ผิด'})
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 3)
+        self._request_po_change()
+        self.client.post(self._url(), data=self._post_data())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(self.po.is_draft)
+        self.assertFalse(self.po.auto_approved_by_cp)

@@ -3624,6 +3624,8 @@ def requestPOReApprove(request, po_id):
 
     #ใบที่ส่งขออนุมัติใหม่ไปแล้ว (รอดำเนินการ) จะไม่ถูกดึงกลับเป็นแบบร่าง
     if po.approver_status_id != 1 or po.is_cancel:
+        #จำเวลาตัดสินใจครั้งล่าสุดของใบ (อนุมัติ/ไม่อนุมัติ) ก่อนล้าง ใช้ตัดสินว่าใบเปรียบเทียบอนุมัติหลังจากนั้นหรือไม่
+        po.re_approve_prev_decision_at = po.approver_update if po.approver_status_id in (2, 3) else None
         po.approver_status_id = 1
         po.approver_update = None
         po.reject_reason = None
@@ -3735,12 +3737,11 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
 
     po_items = PurchaseOrderItem.objects.filter(po = po_id)
 
-    #ใบสั่งซื้อที่สร้างจากใบเปรียบเทียบราคา ล็อกไม่ให้แก้ไขรายการสินค้าและราคา
-    #ยกเว้นกรณีขอเปลี่ยนแปลงรายละเอียดรายการ (re approve) ให้แก้ไขได้
-    isLockPOItem = po_data.cp_id is not None and not inReApprove
-    #ผู้จำหน่ายของใบที่สร้างจากใบเปรียบเทียบราคา = ร้านที่เลือกในใบเปรียบ เปลี่ยนไม่ได้
-    #ยกเว้นฉบับแก้ไข (re approve) ให้เปลี่ยนผู้จำหน่ายได้
-    isLockDistributor = po_data.cp_id is not None and po_data.distributor_id is not None and not inReApprove
+    #ใบสั่งซื้อที่สร้างจากใบเปรียบเทียบราคา ล็อกข้อมูลที่มาจากใบเปรียบเทียบ (รายการสินค้า ราคา ชนิดภาษี เครดิต ที่อยู่บริษัท)
+    #รวมฉบับแก้ไข (re approve): เปลี่ยนได้ทางเดียวคือแก้ใบเปรียบเทียบแล้วกดดึงข้อมูลจากใบเปรียบเทียบราคา (pullPOFromComparisonPrice)
+    isLockPOItem = po_data.cp_id is not None
+    #ผู้จำหน่ายของใบที่สร้างจากใบเปรียบเทียบราคา = ร้านที่เลือกในใบเปรียบ เปลี่ยนไม่ได้ (รวมฉบับแก้ไข)
+    isLockDistributor = po_data.cp_id is not None and po_data.distributor_id is not None
     locked_price_value = {}
     if isLockPOItem:
         for field in ('total_price', 'discount', 'total_after_discount', 'freight', 'vat', 'amount'):
@@ -3765,6 +3766,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
             require_approver_user_po(form)
         if isLockPOItem:
             lock_vat_type_po(form)
+            lock_cp_header_po(form)
         if isLockDistributor:
             lock_distributor_po(form)
         if isDraft:
@@ -3840,60 +3842,62 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
                     locked_cp.save(update_fields = ['po_ref_no'])
 
                 # save po item
-                #ไม่บันทึกการแก้ไขรายการสินค้า ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
+                #ไม่บันทึกการแก้ไขรายการสินค้า ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา (รายการมาจากใบเปรียบเทียบ/ปุ่มดึงข้อมูลเท่านั้น)
+                #ฉบับแก้ไขที่ส่งอนุมัติยังต้องผ่าน submit_po_follow_cp ด้านล่าง
                 if isLockPOItem:
-                    return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
+                    if not followCP:
+                        return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
+                else:
+                    instances = formset.save(commit=False)
+                    for instance in instances:
+                        instance.save()
+                        try:
+                            r_item = RequisitionItem.objects.get(id = instance.item.id)
+                            #คำนวนหาจำนวนสินค้าในใบเปรียบเทียบและใบสั่งซื้อที่ทำไปแล้ว 24-09-2022
+                            sum_po_cp = calculateSumQuantityCPAndPOItem(instance.item)
+                            remain = r_item.quantity_pr - sum_po_cp
 
-                instances = formset.save(commit=False)
-                for instance in instances:
-                    instance.save()
-                    try:
-                        r_item = RequisitionItem.objects.get(id = instance.item.id)
-                        #คำนวนหาจำนวนสินค้าในใบเปรียบเทียบและใบสั่งซื้อที่ทำไปแล้ว 24-09-2022
-                        sum_po_cp = calculateSumQuantityCPAndPOItem(instance.item)
-                        remain = r_item.quantity_pr - sum_po_cp
+                            r_item.quantity_used = sum_po_cp
 
-                        r_item.quantity_used = sum_po_cp
-
-                        if remain <= 0:
-                            r_item.is_used = True
-                            r_item.save()
+                            if remain <= 0:
+                                r_item.is_used = True
+                                r_item.save()
+                                #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
+                                check_item = RequisitionItem.objects.filter(requisit = r_item.requisit, is_used = False).distinct()
+                                if not check_item:
+                                    try:
+                                        pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
+                                        pr.is_complete = True
+                                        pr.save()
+                                    except:
+                                        pass
+                            else:
+                                r_item.is_used = False
+                                r_item.save()
+                                pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
+                                pr.is_complete = False
+                                pr.save()
+                        except RequisitionItem.DoesNotExist:
+                            pass
+                    for obj in formset.deleted_objects:
+                        try:
+                            d_item = RequisitionItem.objects.get(id = obj.item.id)
+                            d_item.quantity_used = calculateSumQuantityCPAndPOItem(obj.item) - obj.quantity
+                            d_item.is_used = False
+                            d_item.save()
                             #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
-                            check_item = RequisitionItem.objects.filter(requisit = r_item.requisit, is_used = False).distinct()
-                            if not check_item:
+                            check_item = RequisitionItem.objects.filter(requisit = d_item.requisit, is_used = False).distinct()
+                            if check_item:
                                 try:
-                                    pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
-                                    pr.is_complete = True
+                                    pr = PurchaseRequisition.objects.get(requisition = d_item.requisit)
+                                    pr.is_complete = False
                                     pr.save()
                                 except:
                                     pass
-                        else:
-                            r_item.is_used = False
-                            r_item.save()
-                            pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
-                            pr.is_complete = False
-                            pr.save()
-                    except RequisitionItem.DoesNotExist:
-                        pass
-                for obj in formset.deleted_objects:
-                    try:
-                        d_item = RequisitionItem.objects.get(id = obj.item.id)
-                        d_item.quantity_used = calculateSumQuantityCPAndPOItem(obj.item) - obj.quantity
-                        d_item.is_used = False
-                        d_item.save()
-                        #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
-                        check_item = RequisitionItem.objects.filter(requisit = d_item.requisit, is_used = False).distinct()
-                        if check_item:
-                            try:
-                                pr = PurchaseRequisition.objects.get(requisition = d_item.requisit)
-                                pr.is_complete = False
-                                pr.save()
-                            except:
-                                pass
-                    except RequisitionItem.DoesNotExist:
-                        pass
-                    obj.delete()
-                formset.save_m2m()
+                        except RequisitionItem.DoesNotExist:
+                            pass
+                        obj.delete()
+                    formset.save_m2m()
                 if followCP and locked_cp is not None:
                     cp_outcome = submit_po_follow_cp(price, locked_cp)
                     if cp_outcome == 'blocked_mismatch':
@@ -3921,6 +3925,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
             require_approver_user_po(form)
         if isLockPOItem:
             lock_vat_type_po(form)
+            lock_cp_header_po(form)
         if isLockDistributor:
             lock_distributor_po(form)
 
@@ -5303,6 +5308,15 @@ def lock_vat_type_po(form):
     if 'vat_type' in form.fields:
         form.fields['vat_type'].disabled = True
         form.fields['vat_type'].widget.attrs['class'] = (form.fields['vat_type'].widget.attrs.get('class', '') + ' lock-po-item').strip()
+
+def lock_cp_header_po(form):
+    """ล็อกเครดิตและที่อยู่บริษัทของใบสั่งซื้อที่ตัดมาจากใบเปรียบเทียบราคา (disabled: ไม่รับค่าที่ส่งมา ใช้ค่าเดิมของใบ)
+    ค่ามาจากใบเปรียบเทียบ (ร้านที่เลือก/หัวใบ) เปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบราคาเท่านั้น"""
+    for name in ('credit', 'address_company'):
+        if name in form.fields:
+            form.fields[name].disabled = True
+            form.fields[name].widget.attrs['class'] = (form.fields[name].widget.attrs.get('class', '') + ' lock-po-item').strip()
+            form.fields[name].widget.attrs['title'] = 'ข้อมูลมาจากใบเปรียบเทียบราคา เปลี่ยนไม่ได้'
 
 def lock_distributor_po(form):
     """ล็อกผู้จำหน่ายของใบสั่งซื้อที่ตัดมาจากใบเปรียบเทียบราคา (disabled: ไม่รับค่าที่ส่งมา ใช้ค่าเดิมของใบ)"""

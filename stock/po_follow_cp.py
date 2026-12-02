@@ -119,12 +119,15 @@ def cp_final_approved_at(cp):
 
 
 def cp_approved_during_revision(po, cp):
-    """ใบเปรียบเทียบอนุมัติครบหลังจากกดขอเปลี่ยนแปลงใบสั่งซื้อรอบนี้ และมีผู้อนุมัติ
-    (กันใบที่ถูกปฏิเสธแล้วขอแก้ แต่ไม่ได้เปลี่ยนอะไร แล้วอนุมัติเองโดยข้ามผู้อนุมัติใบสั่งซื้อ)"""
+    """ใบเปรียบเทียบอนุมัติครบหลังการตัดสินใจครั้งล่าสุดของผู้อนุมัติใบสั่งซื้อ (อนุมัติ/ไม่อนุมัติ ก่อนขอเปลี่ยนแปลงรอบนี้)
+    ถ้าไม่รู้เวลานั้น ใช้เวลาที่กดขอเปลี่ยนแปลงรอบนี้แทน และต้องมีผู้อนุมัติ
+    - ขอเปลี่ยนแปลงใบเปรียบเทียบและอนุมัติเสร็จก่อน แล้วจึงขอเปลี่ยนแปลงใบสั่งซื้อ -> นับ (อนุมัติหลังการตัดสินใจเดิม)
+    - กันใบที่ผู้อนุมัติใบสั่งซื้อปฏิเสธแล้วขอแก้ แต่ใบเปรียบเทียบไม่ได้อนุมัติใหม่ แล้วอนุมัติเองโดยข้ามผู้อนุมัติ"""
     approved_at = cp_final_approved_at(cp)
     if po.re_approve_requested_at is None or approved_at is None or cp_final_approver(cp) is None:
         return False
-    return approved_at >= po.re_approve_requested_at
+    baseline = po.re_approve_prev_decision_at or po.re_approve_requested_at
+    return approved_at >= baseline
 
 
 def approve_po_by_cp(po, cp):

@@ -1576,6 +1576,7 @@ class PurchaseOrder(models.Model):
     is_draft = models.BooleanField(default=True) #บันทึกแบบร่าง ยังไม่ส่งไปหาผู้อนุมัติ
     is_wait_cp = models.BooleanField(default=False) #ฉบับแก้ไขที่ตรงกับใบเปรียบเทียบ รอใบเปรียบเทียบอนุมัติแล้วอนุมัติตามอัตโนมัติ
     re_approve_requested_at = models.DateTimeField(null=True, blank=True) #เวลาที่กดขอเปลี่ยนแปลงรายละเอียดรายการ (ฉบับแก้ไข) รอบล่าสุด
+    re_approve_prev_decision_at = models.DateTimeField(null=True, blank=True) #เวลาที่ผู้อนุมัติใบสั่งซื้ออนุมัติ/ไม่อนุมัติครั้งล่าสุด ก่อนกดขอเปลี่ยนแปลงรอบนี้
     auto_approved_by_cp = models.BooleanField(default=False) #อนุมัติอัตโนมัติตามใบเปรียบเทียบราคา ไม่ได้มีผู้อนุมัติใบสั่งซื้อกดเอง
 
     def save(self, *args, **kwargs):

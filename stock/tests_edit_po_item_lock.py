@@ -343,7 +343,7 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         tag_open = tag_open[:tag_open.index('>')]
         self.assertNotIn('readonly', tag_open)
 
-    # ---------- ขอเปลี่ยนแปลงรายละเอียดรายการ (re approve): ไม่ล็อก ----------
+    # ---------- ขอเปลี่ยนแปลงรายละเอียดรายการ (re approve): ยังล็อกข้อมูลที่มาจากใบเปรียบเทียบ (เปลี่ยนได้ทางปุ่มดึงข้อมูลเท่านั้น) ----------
 
     def _mark_re_approve(self, po):
         """สถานะหลัง requestPOReApprove: ฉบับแก้ไข รออนุมัติ"""
@@ -360,20 +360,45 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context['isLockPOItem'])
 
-    def test_re_approve_does_not_lock(self):
+    def test_re_approve_still_locks(self):
         po, item = self._create_po(self.cp)
         self._mark_re_approve(po)
         url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context['isLockPOItem'])
-        self.assertIsNone(response.context['price_form'].fields['total_price'].widget.attrs.get('readonly'))
+        self.assertTrue(response.context['isLockPOItem'])
+        self.assertEqual(response.context['price_form'].fields['total_price'].widget.attrs.get('readonly'), 'readonly')
         for item_form in response.context['formset'].forms:
-            self.assertIsNone(item_form.fields['quantity'].widget.attrs.get('readonly'))
+            self.assertEqual(item_form.fields['quantity'].widget.attrs.get('readonly'), 'readonly')
+        form = response.context['form']
+        for name in ('vat_type', 'credit', 'address_company'):
+            self.assertTrue(form.fields[name].disabled, name)
+        #ผู้อนุมัติยังเลือกใหม่ได้ (ฉบับแก้ไข)
+        self.assertFalse(form.fields['approver_user'].disabled)
 
-    def test_re_approve_saves_item_and_price_changes(self):
+    def test_credit_and_address_locked_for_po_from_cp(self):
+        po, item = self._create_po(self.cp)
+        url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'False'})
+        form = self.client.get(url).context['form']
+        self.assertTrue(form.fields['credit'].disabled)
+        self.assertTrue(form.fields['address_company'].disabled)
+
+    def test_credit_and_address_not_locked_for_po_from_pr(self):
+        po_pr, _ = self._create_po(None)
+        url = reverse('editPOItem', kwargs={'po_id': po_pr.id, 'isFromPR': 'True', 'isReApprove': 'False'})
+        form = self.client.get(url).context['form']
+        self.assertFalse(form.fields['credit'].disabled)
+        self.assertFalse(form.fields['address_company'].disabled)
+
+    def test_re_approve_ignores_item_and_price_changes(self):
         po, item = self._create_po(self.cp)
         self._mark_re_approve(po)
+        po.refresh_from_db()
+        item.refresh_from_db()
+        before = (item.quantity, item.price, po.total_price, po.amount, po.credit_id, po.address_company_id)
+        other_credit = BaseCredit.objects.create(name="60 days")
+        other_address = BaseAddress.objects.create(name_th="Other Co", address="9 Other St")
+        BranchCompanyBaseAdress.objects.create(branch_company=self.branch, address=other_address)
         url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
         post_data = {
             'purchaseorderitem_set-TOTAL_FORMS': '1',
@@ -396,10 +421,10 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
             'note': '',
             'delivery': self.delivery.id,
             'distributor': self.distributor.id,
-            'credit': self.credit.id,
+            'credit': other_credit.id,
             'shipping': 'EMS',
             'vat_type': self.vat_type.id,
-            'address_company': self.address.id,
+            'address_company': other_address.id,
             'approver_user': self.user.id,
             'due_receive_update': '2026-08-25',
             'po_type': self.po_type.id,
@@ -409,19 +434,17 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
             'safety_rate': 5,
             'counsel': 'ok',
         }
-        response = self.client.post(url, data=post_data)
-        self.assertEqual(response.status_code, 302)
+        self.client.post(url, data=post_data)
         po.refresh_from_db()
         item.refresh_from_db()
-        self.assertEqual(item.quantity, Decimal('2.0000'))
-        self.assertEqual(item.price, Decimal('999.00'))
-        self.assertEqual(po.total_price, Decimal('999.00'))
-        self.assertEqual(po.amount, Decimal('1049.00'))
-        #re approve ต้องกลับไปรออนุมัติใหม่
+        #รายการ ราคา เครดิต ที่อยู่ ไม่เปลี่ยนตามที่ส่งมา (ข้อมูลมาจากใบเปรียบเทียบ)
+        self.assertEqual(
+            (item.quantity, item.price, po.total_price, po.amount, po.credit_id, po.address_company_id), before)
+        #re approve ยังรออนุมัติใหม่
         self.assertEqual(po.approver_status_id, 1)
         self.assertTrue(po.is_re_approve)
 
-    # ---------- ผู้จำหน่าย: ล็อกเฉพาะใบจากใบเปรียบที่ไม่ใช่ฉบับแก้ไข ----------
+    # ---------- ผู้จำหน่าย: ล็อกใบจากใบเปรียบเสมอ (รวมฉบับแก้ไข) ----------
 
     def test_distributor_locked_for_po_from_cp(self):
         po, item = self._create_po(self.cp)
@@ -430,15 +453,15 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         self.assertTrue(response.context['isLockDistributor'])
         self.assertTrue(response.context['form'].fields['distributor'].disabled)
 
-    def test_re_approve_unlocks_distributor(self):
+    def test_re_approve_locks_distributor(self):
         po, item = self._create_po(self.cp)
         self._mark_re_approve(po)
         url = reverse('editPOItem', kwargs={'po_id': po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
         response = self.client.get(url)
-        self.assertFalse(response.context['isLockDistributor'])
-        self.assertFalse(response.context['form'].fields['distributor'].disabled)
+        self.assertTrue(response.context['isLockDistributor'])
+        self.assertTrue(response.context['form'].fields['distributor'].disabled)
 
-    def test_re_approve_saves_distributor_change(self):
+    def test_re_approve_ignores_distributor_change(self):
         other = Distributor.objects.create(
             id="dist_lock_2", name="Other Distributor", credit=self.credit, vat_type=self.vat_type
         )
@@ -474,10 +497,9 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
             'due_receive_update': '2026-08-25',
             'po_type': self.po_type.id,
         }
-        response = self.client.post(url, data=post_data)
-        self.assertEqual(response.status_code, 302)
+        self.client.post(url, data=post_data)
         po.refresh_from_db()
-        self.assertEqual(po.distributor_id, other.id)
+        self.assertEqual(po.distributor_id, self.distributor.id)
 
     # ---------- ผู้อนุมัติ: ฉบับแก้ไขของใบจากใบเปรียบเลือกผู้อนุมัติใหม่ได้ (ราคาเปลี่ยน ผู้อนุมัติอาจเป็นคนละคน) ----------
 
@@ -546,4 +568,5 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         self.assertEqual(response.status_code, 302)
         po.refresh_from_db()
         self.assertEqual(po.approver_user_id, other.id)
-        self.assertEqual(po.amount, Decimal('200.00'))
+        #ราคาล็อกตามใบเปรียบเทียบ (เปลี่ยนได้ทางปุ่มดึงข้อมูลเท่านั้น) ผู้อนุมัติยังเปลี่ยนได้
+        self.assertEqual(po.amount, Decimal('107.00'))
