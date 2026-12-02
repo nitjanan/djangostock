@@ -11,17 +11,29 @@ from stock.models import (
     BaseCredit,
     BasePermission,
     BasePOType,
+    BaseUnit,
     BaseVatType,
     BranchCompanyBaseAdress,
     ComparisonPrice,
     ComparisonPriceDistributor,
+    ComparisonPriceItem,
     Distributor,
     Position,
     PositionBasePermission,
     PurchaseOrder,
+    PurchaseOrderItem,
+    RequisitionItem,
     UserProfile,
 )
-from stock.po_follow_cp import backfill_special_and_po_approver, sole_special_approver
+from stock.po_follow_cp import (
+    backfill_special_and_po_approver,
+    cp_final_approver,
+    cp_fully_approved,
+    po_matches_cp,
+    selected_cpd,
+    sole_special_approver,
+)
+from stock.views import copy_cp_price_and_items_to_po
 
 
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
@@ -146,3 +158,125 @@ class SpecialApproverTestCase(TestCase):
         self.assertIsNone(cancelled_cp.special_approver_user)
         self.assertEqual(po_special.approver_user, self.president)
         self.assertEqual(po_normal.approver_user, self.approver)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class MatchTestCase(TestCase):
+    """po_matches_cp / cp_fully_approved / cp_final_approver"""
+
+    def setUp(self):
+        self.organizer = User.objects.create_user(username='match_org', password='password')
+        self.special = User.objects.create_user(username='match_special', password='password')
+        self.approver = User.objects.create_user(username='match_appr', password='password')
+        self.branch = BaseBranchCompany.objects.create(id="1", code="HO", name="Head Office")
+        self.vat_type = BaseVatType.objects.create(id="1", name="Vat 7%")
+        self.vat_type2 = BaseVatType.objects.create(id="2", name="No Vat")
+        self.address = BaseAddress.objects.create(name_th="Test Company", address="123 Test St")
+        self.credit = BaseCredit.objects.create(name="Cash")
+        self.distributor = Distributor.objects.create(
+            id="dist_match_1", name="Dist 1", credit=self.credit, vat_type=self.vat_type,
+        )
+        self.distributor2 = Distributor.objects.create(
+            id="dist_match_2", name="Dist 2", credit=self.credit, vat_type=self.vat_type,
+        )
+        self.po_type = BasePOType.objects.create(id="po_type_match", name="Standard PO")
+        for i, name in ((1, "รอดำเนินการ"), (2, "อนุมัติ"), (3, "ไม่อนุมัติ"), (4, "ไม่ต้องอนุมัติ")):
+            BaseApproveStatus.objects.create(id=i, name=name)
+        self.unit = BaseUnit.objects.create(name="ชิ้น")
+        self.ri1 = RequisitionItem.objects.create(requisition_id=1, product_name='A')
+        self.ri2 = RequisitionItem.objects.create(requisition_id=1, product_name='B')
+
+        self.cp = ComparisonPrice.objects.create(
+            organizer=self.organizer, branch_company=self.branch, address_company=self.address,
+            examiner_status_id=2, approver_status_id=2, is_draft=False,
+            select_bidder=self.distributor, approver_user=self.approver,
+        )
+        self.cpd = ComparisonPriceDistributor.objects.create(
+            cp=self.cp, distributor=self.distributor, credit=self.credit, vat_type=self.vat_type,
+            total_price=Decimal('300.00'), discount='0', total_after_discount=Decimal('300.00'),
+            vat=Decimal('21.00'), amount=Decimal('321.00'), freight=Decimal('0.00'), is_select=True,
+        )
+        for ri, price in ((self.ri1, '100.00'), (self.ri2, '200.00')):
+            ComparisonPriceItem.objects.create(
+                cp=self.cp.id, bidder=self.cpd, item=ri, quantity=Decimal('1'), unit=self.unit,
+                unit_price=Decimal(price), discount='0', price=Decimal(price),
+            )
+        self.po = PurchaseOrder.objects.create(
+            cp=self.cp, vat_type=self.vat_type, ref_no='PO-MATCH-1', distributor=self.distributor,
+            credit=self.credit, stockman_user=self.organizer, branch_company=self.branch,
+            address_company=self.address, po_type=self.po_type, approver_status_id=1,
+        )
+        copy_cp_price_and_items_to_po(self.po, self.cp)
+        self.po.refresh_from_db()
+
+    def test_copied_po_matches(self):
+        self.assertTrue(po_matches_cp(self.po, self.cp))
+
+    def test_selected_cpd(self):
+        self.assertEqual(selected_cpd(self.cp), self.cpd)
+        self.cp.select_bidder = self.distributor2
+        self.assertIsNone(selected_cpd(self.cp))
+        self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_one_line_price_differs(self):
+        poi = PurchaseOrderItem.objects.filter(po=self.po).first()
+        poi.price = Decimal('99.00')
+        poi.save()
+        self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_extra_line(self):
+        PurchaseOrderItem.objects.create(
+            po=self.po, item=self.ri1, quantity=Decimal('1'), unit=self.unit,
+            unit_price=Decimal('5'), discount='0', price=Decimal('5.00'),
+        )
+        self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_other_distributor(self):
+        self.po.distributor = self.distributor2
+        self.po.save()
+        self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_other_vat_type(self):
+        self.po.vat_type = self.vat_type2
+        self.po.save()
+        self.assertFalse(po_matches_cp(self.po, self.cp))
+
+    def test_line_order_ignored(self):
+        rows = list(PurchaseOrderItem.objects.filter(po=self.po).order_by('id'))
+        data = [(r.item, r.quantity, r.unit, r.unit_price, r.discount, r.price) for r in rows]
+        PurchaseOrderItem.objects.filter(po=self.po).delete()
+        for item, qty, unit, up, disc, price in reversed(data):
+            PurchaseOrderItem.objects.create(
+                po=self.po, item=item, quantity=qty, unit=unit, unit_price=up, discount=disc, price=price,
+            )
+        self.assertTrue(po_matches_cp(self.po, self.cp))
+
+    def test_none_discount_equals_zero(self):
+        self.po.discount = None
+        self.po.save()
+        self.cpd.discount = 0
+        self.cpd.save()
+        self.assertTrue(po_matches_cp(self.po, self.cp))
+
+    def test_cp_fully_approved_normal(self):
+        self.assertTrue(cp_fully_approved(self.cp))
+        self.assertEqual(cp_final_approver(self.cp), self.approver)
+
+    def test_cp_fully_approved_special(self):
+        self.cp.is_special_approve_cm = True
+        self.cp.special_approver_user = self.special
+        self.cp.special_approver_status_id = 1
+        self.cp.save()
+        self.assertFalse(cp_fully_approved(self.cp))
+        self.cp.special_approver_status_id = 2
+        self.cp.save()
+        self.assertTrue(cp_fully_approved(self.cp))
+        self.assertEqual(cp_final_approver(self.cp), self.special)
+
+    def test_cp_draft_not_approved(self):
+        self.cp.is_draft = True
+        self.assertFalse(cp_fully_approved(self.cp))
+
+    def test_cp_cancel_not_approved(self):
+        self.cp.is_cancel = True
+        self.assertFalse(cp_fully_approved(self.cp))

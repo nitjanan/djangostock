@@ -1,8 +1,11 @@
 """ใบสั่งซื้อฉบับแก้ไขที่ตามใบเปรียบเทียบราคา (CP)
 โมดูลนี้ import ได้เฉพาะ stock.models / django เท่านั้น (views.py import จากไฟล์นี้ ห้าม import กลับ)"""
+from collections import Counter
+from decimal import Decimal, InvalidOperation
+
 from django.contrib.auth.models import User
 
-from stock.models import PositionBasePermission
+from stock.models import ComparisonPriceDistributor, ComparisonPriceItem, PositionBasePermission, PurchaseOrderItem
 
 
 def cp_special_approver_users(cp):
@@ -22,6 +25,70 @@ def sole_special_approver(cp):
     """ถ้าบริษัทของใบมีผู้อนุมัติพิเศษ (CASCP) คนเดียว คืน user คนนั้น ไม่งั้นคืน None"""
     users = list(cp_special_approver_users(cp)[:2])
     return users[0] if len(users) == 1 else None
+
+
+def selected_cpd(cp):
+    """ผู้จำหน่ายที่เลือกของใบเปรียบเทียบ (ไม่เจอหรือซ้ำ คืน None)"""
+    if not cp.select_bidder_id:
+        return None
+    cpds = list(ComparisonPriceDistributor.objects.filter(cp=cp, distributor=cp.select_bidder_id)[:2])
+    return cpds[0] if len(cpds) == 1 else None
+
+
+def cp_fully_approved(cp):
+    """ใบเปรียบเทียบอนุมัติครบ: ตรวจสอบ + อนุมัติ (+ อนุมัติพิเศษถ้ายอดเกิน) ไม่ร่าง ไม่ยกเลิก"""
+    if cp.is_draft or cp.is_cancel:
+        return False
+    if cp.examiner_status_id != 2 or cp.approver_status_id != 2:
+        return False
+    if cp.is_special_approve_cm and cp.special_approver_status_id != 2:
+        return False
+    return True
+
+
+def cp_final_approver(cp):
+    """ผู้อนุมัติคนสุดท้ายของใบเปรียบเทียบ (ผู้อนุมัติพิเศษถ้ายอดเกิน ไม่งั้นผู้อนุมัติ)"""
+    return cp.special_approver_user if cp.is_special_approve_cm else cp.approver_user
+
+
+def _num(value):
+    return Decimal(value) if value not in (None, '') else Decimal('0')
+
+
+def _discount_key(value):
+    """ส่วนลดเป็นข้อความ (ตัวเลข หรือ %) ว่าง/None = 0, ตัวเลขเทียบเป็น Decimal"""
+    text = str(value).strip() if value is not None else ''
+    if text == '':
+        return Decimal('0')
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        return text
+
+
+def _item_key(obj):
+    return (
+        obj.item_id, _num(obj.quantity), obj.unit_id, _num(obj.unit_price),
+        _discount_key(obj.discount), _num(obj.price),
+    )
+
+
+def po_matches_cp(po, cp):
+    """ใบสั่งซื้อตรงกับร้านที่เลือกในใบเปรียบเทียบ: ผู้จำหน่าย ประเภทภาษี ยอดรวม 6 ช่อง และรายการ
+    (ไม่สนลำดับและ description)"""
+    cpd = selected_cpd(cp)
+    if cpd is None:
+        return False
+    if po.distributor_id != cpd.distributor_id or po.vat_type_id != cpd.vat_type_id:
+        return False
+    for field in ('total_price', 'total_after_discount', 'freight', 'vat', 'amount'):
+        if _num(getattr(po, field)) != _num(getattr(cpd, field)):
+            return False
+    if _discount_key(po.discount) != _discount_key(cpd.discount):
+        return False
+    po_items = Counter(_item_key(i) for i in PurchaseOrderItem.objects.filter(po=po))
+    cp_items = Counter(_item_key(i) for i in ComparisonPriceItem.objects.filter(cp=cp.id, bidder=cpd))
+    return po_items == cp_items
 
 
 def backfill_special_and_po_approver(ComparisonPrice, PurchaseOrder, User, PositionBasePermission):
