@@ -1545,6 +1545,22 @@ class ReviseOnlyCPScenarioTestCase(TestCase):
         self.assertEqual(sorted(PurchaseOrderItem.objects.filter(po=self.po).values_list('id', flat=True)), items_before)
         self.assertTrue(PurchaseOrderItem.objects.filter(po=self.po, is_receive=True).exists())
 
+    def test_po_only_revision_pull_changes_approver_auto_approves(self):
+        #ใบสั่งซื้อเคยอนุมัติโดยคนอื่น ขอเปลี่ยนแปลงเฉพาะใบสั่งซื้อ แล้วกดดึงข้อมูลจนผู้อนุมัติตรงกับใบเปรียบเทียบ
+        #-> อนุมัติเอง: ยึดการอนุมัติของใบเปรียบเทียบ (ร้านค้า ราคา รายการ ผู้อนุมัติ ตรงกับใบเปรียบเทียบที่อนุมัติแล้ว)
+        self.assertNotEqual(self.po.approver_user, self.cp_approver)
+        self._request_po_change()
+        response = self.client.post(reverse('pullPOFromComparisonPrice', args=(self.po.id,)))
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_user, self.cp_approver)
+        self.assertIsNotNone(self.po.re_approve_prev_decision_at)
+        self.item = PurchaseOrderItem.objects.get(po=self.po)
+        self.client.post(self._url(), data=self._post_data())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_status_id, 2)
+        self.assertTrue(self.po.auto_approved_by_cp)
+
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
 class CancelledCPApproveQueueTestCase(TestCase):
     """ใบเปรียบเทียบที่ยกเลิกแล้ว (แม้สถานะยังรอดำเนินการ เช่นใบเก่าที่ขอเปลี่ยนแปลงค้างไว้) ไม่อยู่ในคิวอนุมัติ และอนุมัติไม่ได้"""
