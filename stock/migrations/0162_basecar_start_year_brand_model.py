@@ -5,8 +5,11 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    # เปลี่ยนชื่อจาก 0160_basecar_start_year_brand_model ตอนเรียงเลข migration ให้ตรงลำดับจริง
+    replaces = [('stock', '0160_basecar_start_year_brand_model')]
+
     dependencies = [
-        ('stock', '0159_distributorcandidate_vat_type'),
+        ('stock', '0161_distributorcandidate_vat_type'),
     ]
 
     operations = [

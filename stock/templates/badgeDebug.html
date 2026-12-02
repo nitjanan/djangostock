@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ตั้งค่าแจ้งเตือน</title>
+    <link rel="manifest" href="/media/company/site.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="/media/company/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#7386D5">
+    <meta name="color-scheme" content="light only">
+    <style>
+        :root {
+            --bg: #f3f5fb; --surface: #ffffff; --surface-2: #f7f8fc; --border: #e4e7f0;
+            --text: #1d2233; --muted: #6b7286; --accent: #7386D5; --accent-soft: #eef1fb;
+            --ok: #16a34a; --ok-soft: #e8f7ee; --bad: #dc2626; --bad-soft: #fdecec;
+            --warn: #b45309; --warn-soft: #fff6e5; --code-bg: #11131a; --code-text: #c9f7d4;
+            --track: #cfd4e0;
+            --back-bg: #4a5060; --back-hover: #3d4250; --back-text: #ffffff; --back-border: #4a5060;
+        }
+        /* ใช้ธีมสว่างเสมอ ไม่เปลี่ยนตามโหมดมืดของเครื่อง */
+        :root { color-scheme: light only; }
+        * { box-sizing: border-box; }
+        body { font-family: -apple-system, "Segoe UI", "Sarabun", Roboto, sans-serif; margin: 0;
+               background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.55;
+               -webkit-font-smoothing: antialiased; }
+        .page { max-width: 560px; margin: 0 auto; padding: 16px 16px 110px; /* เว้นที่ให้ปุ่มลอย */
+                padding-top: max(16px, env(safe-area-inset-top)); }
+
+        /* ---------- header ---------- */
+        /* ปุ่มลอย "กลับหน้าหลัก" ด้านล่างกลางจอ */
+        a.back { position: fixed; left: 50%; transform: translateX(-50%); z-index: 10;
+                 bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+                 display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+                 padding: 12px 22px 12px 16px; border-radius: 999px;
+                 background: var(--back-bg); color: var(--back-text); border: 1px solid var(--back-border);
+                 font-size: 15px; font-weight: 600; text-decoration: none;
+                 box-shadow: 0 8px 22px -8px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .08);
+                 transition: transform .15s, box-shadow .15s, background .15s; }
+        a.back svg { width: 18px; height: 18px; }
+        a.back:hover { background: var(--back-hover); }
+        a.back:active { transform: translateX(-50%) scale(.96); }
+        a.back:focus-visible { outline: 3px solid var(--accent-soft); outline-offset: 3px; }
+        header.top { margin: 8px 0 8px; }
+        header.top h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.01em; }
+        header.top p { margin: 0; color: var(--muted); font-size: 14px; }
+
+        /* ---------- sections & cards ---------- */
+        .section-title { font-size: 12px; font-weight: 700; color: var(--muted);
+                         letter-spacing: .04em; margin: 24px 4px 8px; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+                padding: 18px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+
+        /* ---------- main switch ---------- */
+        .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        .switch-row .label { font-weight: 700; font-size: 17px; }
+        .switch-row .label small { display: block; font-weight: 500; font-size: 13px; color: var(--muted); }
+        .switch-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .switch-row .label .title { white-space: nowrap; font-size: clamp(14px, 4.1vw, 17px); }
+
+        /* การ์ดหลัก -- ให้เด่นกว่าการ์ดอื่น */
+        .card.hero { position: relative; overflow: hidden; border: 2px solid var(--accent);
+                     background: linear-gradient(160deg, var(--accent-soft) 0%, var(--surface) 55%);
+                     box-shadow: 0 10px 30px -12px rgba(115, 134, 213, .55); padding: 20px; }
+        .app-icon { position: relative; flex: 0 0 48px; height: 48px; border-radius: 13px;
+                    background: linear-gradient(145deg, #8a9be0, #5b6fc4); color: #fff;
+                    display: flex; align-items: center; justify-content: center;
+                    box-shadow: 0 4px 10px -3px rgba(91, 111, 196, .6); }
+        .app-icon svg { width: 24px; height: 24px; }
+        .app-icon .dot { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px;
+                         border-radius: 11px; background: #ef4444; color: #fff; font-size: 12px; font-weight: 700;
+                         display: flex; align-items: center; justify-content: center;
+                         border: 2px solid var(--surface); }
+
+        /* ไฮไลต์โหมดที่ใช้อยู่ตามสถานะสวิตช์ */
+        .hero:has(#frequentBadge:not(:checked)) .mode.off,
+        .hero:has(#frequentBadge:checked) .mode.on { border: 2px solid var(--accent); background: var(--surface);
+                                                    color: var(--text); padding: 9px 11px; }
+        .hero:has(#frequentBadge:checked) .mode.on { border-color: #22c55e; }
+        .mode .tag { display: none; float: right; font-size: 11px; font-weight: 700; padding: 1px 8px;
+                     border-radius: 10px; background: var(--accent); color: #fff; }
+        .mode.on .tag { background: #22c55e; }
+        .hero:has(#frequentBadge:not(:checked)) .mode.off .tag,
+        .hero:has(#frequentBadge:checked) .mode.on .tag { display: inline-block; }
+        .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+        .mode { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+                padding: 10px 12px; font-size: 13px; color: var(--muted); }
+        .mode b { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; }
+        .toggle { position: relative; flex: 0 0 60px; height: 36px; }
+        .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+        .toggle span { position: absolute; inset: 0; background: var(--track); border-radius: 32px;
+                       transition: .2s; cursor: pointer; }
+        .toggle span::before { content: ""; position: absolute; width: 30px; height: 30px; left: 3px; top: 3px;
+                               background: #fff; border-radius: 50%; transition: .2s;
+                               box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+        .toggle input:checked + span { background: #22c55e; }
+        .toggle input:checked + span::before { transform: translateX(24px); }
+        .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .toggle input:disabled + span { opacity: .45; cursor: not-allowed; }
+
+        /* สถานะ: JS ตั้ง className เป็น ok / bad / warn / '' */
+        #prefStatus { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 12px;
+                      border-radius: 10px; font-size: 13px; font-weight: 600; min-height: 20px;
+                      background: var(--surface-2); color: var(--muted); }
+        #prefStatus::before { content: ""; flex: 0 0 8px; height: 8px; border-radius: 50%; background: currentColor; }
+        #prefStatus.ok { background: var(--ok-soft); color: var(--ok); }
+        #prefStatus.bad { background: var(--bad-soft); color: var(--bad); }
+        #prefStatus.warn { background: var(--warn-soft); color: var(--warn); }
+
+        /* ---------- setup steps ---------- */
+        .note { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px;
+                background: var(--warn-soft); color: var(--warn); font-size: 13px; font-weight: 500; }
+        .note .icon { flex: 0 0 auto; font-size: 16px; line-height: 1.3; }
+        ol.steps { list-style: none; counter-reset: step; margin: 16px 0 0; padding: 0; }
+        ol.steps li { counter-increment: step; position: relative; padding: 2px 0 14px 40px; font-size: 14px; }
+        ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px;
+                              border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+                              font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+        ol.steps li:not(:last-child)::after { content: ""; position: absolute; left: 12.5px; top: 30px; bottom: 2px;
+                                              width: 1px; background: var(--border); }
+        ol.steps li:last-child { padding-bottom: 0; }
+        ol.steps .platform { display: block; font-size: 12px; color: var(--muted); }
+        p.foot { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--border);
+                 color: var(--muted); font-size: 13px; }
+
+        /* ---------- diagnostics (พับเก็บ) ---------- */
+        details.diag { margin-top: 24px; background: var(--surface); border: 1px solid var(--border);
+                       border-radius: 16px; overflow: hidden; }
+        details.diag summary { list-style: none; cursor: pointer; padding: 14px 18px; display: flex;
+                               justify-content: space-between; align-items: center; font-weight: 600; }
+        details.diag summary::-webkit-details-marker { display: none; }
+        details.diag summary small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+        details.diag summary .chev { color: var(--muted); font-size: 20px; transition: transform .2s; }
+        details.diag[open] summary .chev { transform: rotate(90deg); }
+        .diag-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
+        .row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
+               padding: 10px 0; border-bottom: 1px solid var(--border); }
+        .k { color: var(--muted); font-size: 13px; flex: 0 0 auto; max-width: 50%; }
+        .v { font-weight: 600; text-align: right; word-break: break-word;
+             font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12.5px; }
+        .v.ok { color: var(--ok); } .v.bad { color: var(--bad); } .v.warn { color: var(--warn); }
+
+        /* ---------- buttons ---------- */
+        button { font: inherit; cursor: pointer; border: 0; border-radius: 12px; font-weight: 600; }
+        #btnSubscribe { width: 100%; padding: 14px; margin-top: 14px; font-size: 16px;
+                        background: var(--accent); color: #fff; }
+        #btnSubscribe:active { filter: brightness(.95); }
+        button[hidden] { display: none; }
+        .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+        .btn-row button { padding: 12px; font-size: 14px; background: var(--surface-2);
+                          color: var(--text); border: 1px solid var(--border); }
+        #log { margin-top: 12px; padding: 12px; background: var(--code-bg); color: var(--code-text);
+               border-radius: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+               white-space: pre-wrap; min-height: 40px; }
+        @media (max-width: 380px) { .modes { grid-template-columns: 1fr; } }
+        /* จอมือถือ: ย่อไอคอนและสวิตช์ให้หัวข้ออยู่บรรทัดเดียว (ต้องอยู่ท้ายสุดเพื่อทับค่าปกติ) */
+        @media (max-width: 400px) {
+            .switch-row { gap: 10px; }
+            .switch-title { gap: 10px; }
+            .app-icon { flex-basis: 40px; height: 40px; border-radius: 11px; }
+            .app-icon svg { width: 20px; height: 20px; }
+            .card.hero { padding: 18px 16px; }
+            .toggle { flex-basis: 52px; height: 32px; }
+            .toggle span::before { width: 26px; height: 26px; }
+            .toggle input:checked + span::before { transform: translateX(20px); }
+        }
+        @media (max-width: 350px) { .app-icon { display: none; } }
+    </style>
+</head>
+<body>
+<main class="page">
+    <header class="top">
+        <h1>ตั้งค่าแจ้งเตือน</h1>
+        <p>ตั้งค่าแยกตามเครื่อง ถ้าใช้หลายเครื่องต้องตั้งทีละเครื่อง</p>
+    </header>
+
+    <div class="section-title">เลขบนไอคอนแอป</div>
+    <div class="card hero">
+        <div class="switch-row">
+            <div class="switch-title">
+                <span class="app-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                    <span class="dot">7</span>
+                </span>
+                <label class="label" for="frequentBadge"><span class="title">อัปเดตเลข badge ทันที</span><small>เลขแจ้งเตือนบนไอคอนแอป</small></label>
+            </div>
+            <label class="toggle">
+                <input type="checkbox" id="frequentBadge" disabled>
+                <span></span>
+            </label>
+        </div>
+        <div class="modes">
+            <div class="mode off"><span class="tag">ใช้อยู่</span><b>ปิด</b>อัปเดตพร้อมแบนเนอร์ทุก 4 ชม. (08:00&ndash;18:00)</div>
+            <div class="mode on"><span class="tag">ใช้อยู่</span><b>เปิด</b>อัปเดตภายใน 1 นาทีเมื่อมีรายการเปลี่ยน</div>
+        </div>
+        <div id="prefStatus">กำลังตรวจสอบ...</div>
+        <button id="btnSubscribe" hidden>เปิดรับแจ้งเตือนบนเครื่องนี้</button>
+    </div>
+
+    <div class="section-title">ก่อนเปิดสวิตช์</div>
+    <div class="card">
+        <div class="note">
+            <span class="icon">&#9888;&#65039;</span>
+            <span>ปิด "แบนเนอร์" ของแอปนี้ในตั้งค่าเครื่องก่อน ไม่อย่างนั้นแบนเนอร์จะเด้งทุกครั้งที่เลขเปลี่ยน</span>
+        </div>
+        <ol class="steps">
+            <li><span class="platform">iPhone / iPad</span>เปิดแอป <b>ตั้งค่า</b> &rarr; <b>การแจ้งเตือน</b> &rarr; <b>STG Stock</b></li>
+            <li>ใต้หัวข้อ "การแจ้งเตือน" แตะ <b>แบนเนอร์</b> ออก (เอาเครื่องหมายถูกออก)</li>
+            <li>เปิด <b>ป้าย</b> ไว้ (นี่คือเลขบนไอคอน)</li>
+            <li>กลับมาหน้านี้ แล้วเปิดสวิตช์ด้านบน</li>
+        </ol>
+        <p class="foot">เมื่อปิดแบนเนอร์แล้ว แจ้งเตือนทุก 4 ชั่วโมงจะไปอยู่ในศูนย์การแจ้งเตือนแทน ไม่เด้งขึ้นมา</p>
+    </div>
+
+    <details class="diag">
+        <summary>
+            <span>ข้อมูลตรวจสอบระบบ<small>สำหรับแก้ปัญหาเมื่อเลขบนไอคอนไม่ขึ้น</small></span>
+            <span class="chev">&#8250;</span>
+        </summary>
+        <div class="diag-body">
+            <div id="report"></div>
+            <div class="btn-row">
+                <button id="btnTest">ทดสอบ: Badge = 7</button>
+                <button id="btnClear">ล้าง Badge</button>
+            </div>
+            <div id="log">พร้อมทดสอบ</div>
+        </div>
+    </details>
+</main>
+
+<a class="back" href="/">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    กลับหน้าหลัก
+</a>
+
+<script>
+(function () {
+    const report = document.getElementById('report');
+    const log = document.getElementById('log');
+
+    function say(msg) {
+        log.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+    }
+
+    function add(key, value, state) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = '<span class="k"></span><span class="v"></span>';
+        row.children[0].textContent = key;
+        row.children[1].textContent = value;
+        if (state) row.children[1].classList.add(state);
+        report.appendChild(row);
+    }
+
+    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+    const hasApi = 'setAppBadge' in navigator;
+    const hasNotif = 'Notification' in window;
+    const perm = hasNotif ? Notification.permission : 'n/a';
+
+    add('เปิดจากไอคอนโฮม (standalone)', standalone ? 'ใช่' : 'ไม่ใช่ (เปิดในเบราว์เซอร์)', standalone ? 'ok' : 'bad');
+    add('รองรับ setAppBadge', hasApi ? 'ใช่' : 'ไม่ (เบราว์เซอร์ไม่รองรับ)', hasApi ? 'ok' : 'bad');
+    add('สิทธิ์ Notification', perm, perm === 'granted' ? 'ok' : (perm === 'denied' ? 'bad' : 'warn'));
+    // Secure context คือเงื่อนไขชี้ขาด: ถ้า false เบราว์เซอร์จะไม่มี
+    // navigator.serviceWorker และ navigator.setAppBadge ให้เรียกเลย
+    add('Secure context (ชี้ขาด)', window.isSecureContext ? 'ใช่' : 'ไม่ใช่ -- ต้องใช้ HTTPS',
+        window.isSecureContext ? 'ok' : 'bad');
+    add('โปรโตคอล', location.protocol, location.protocol === 'https:' ? 'ok' : 'bad');
+    add('ค่า count จากเซิร์ฟเวอร์', '{{ global_notification_badge_count|default:0 }}');
+    add('User agent', navigator.userAgent);
+
+    // ---------- สวิตช์โหมด badge สด ----------
+    const VAPID_PUBLIC_KEY = '{{ vapid_public_key }}';
+    const PREF_URL = '{% url "pushPreference" %}';
+    const SUBSCRIBE_URL = '{% url "pushSubscribe" %}';
+    const toggle = document.getElementById('frequentBadge');
+    const prefStatus = document.getElementById('prefStatus');
+    const btnSubscribe = document.getElementById('btnSubscribe');
+    let currentEndpoint = null;
+
+    function postJson(url, payload) {
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+            body: JSON.stringify(payload)
+        });
+    }
+
+    function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - base64String.length % 4) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = atob(base64);
+        const out = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+        return out;
+    }
+
+    function setStatus(msg, state) {
+        prefStatus.textContent = msg;
+        prefStatus.className = state || '';
+    }
+
+    // โหลดค่าปัจจุบันของเครื่องนี้จากเซิร์ฟเวอร์
+    function loadPreference(endpoint) {
+        currentEndpoint = endpoint;
+        return postJson(PREF_URL, { endpoint: endpoint }).then(function (r) {
+            if (r.redirected) { setStatus('กรุณาเข้าสู่ระบบก่อนตั้งค่า', 'bad'); return; }
+            if (r.status === 404) {
+                // เบราว์เซอร์มี subscription แต่เซิร์ฟเวอร์ยังไม่รู้จัก -- ให้กดสมัครใหม่
+                btnSubscribe.hidden = false;
+                setStatus('เครื่องนี้ยังไม่ได้ลงทะเบียนกับเซิร์ฟเวอร์', 'warn');
+                return;
+            }
+            if (!r.ok) { setStatus('โหลดค่าไม่สำเร็จ (' + r.status + ')', 'bad'); return; }
+            return r.json().then(function (data) {
+                toggle.checked = !!data.frequent_badge;
+                toggle.disabled = false;
+                btnSubscribe.hidden = true;
+                setStatus(toggle.checked ? 'เปิดอยู่: เลขอัปเดตทันที' : 'ปิดอยู่: อัปเดตทุก 4 ชั่วโมง',
+                          toggle.checked ? 'ok' : '');
+            });
+        }).catch(function () { setStatus('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', 'bad'); });
+    }
+
+    function subscribeThisDevice() {
+        return navigator.serviceWorker.ready.then(function (reg) {
+            return reg.pushManager.getSubscription().then(function (sub) {
+                return sub || reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+                });
+            });
+        }).then(function (sub) {
+            return postJson(SUBSCRIBE_URL, sub.toJSON()).then(function (r) {
+                if (!r.ok) throw new Error('สมัครไม่สำเร็จ (' + r.status + ')');
+                return loadPreference(sub.endpoint);
+            });
+        });
+    }
+
+    const DENIED_HELP = 'ไม่ได้อนุญาตการแจ้งเตือน -- แก้ได้ 2 ทาง: ' +
+        '(1) ตั้งค่า > การแจ้งเตือน > STG Stock > เปิด "อนุญาตการแจ้งเตือน" และ "ป้าย" ' +
+        'หรือ (2) ลบไอคอน STG Stock ออกจากหน้าโฮม แล้วเพิ่มใหม่จาก Safari';
+
+    // กลับมาจากแอปตั้งค่า -- ตรวจสิทธิ์ใหม่ทันที ไม่ต้องให้ผู้ใช้รีโหลดหน้าเอง
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && prefStatus.classList.contains('bad')) initPreference();
+    });
+
+    function initPreference() {
+        if (!VAPID_PUBLIC_KEY) { setStatus('เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า Web Push', 'bad'); return; }
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+            setStatus(standalone ? 'เครื่องนี้ไม่รองรับ Web Push (ต้องใช้ HTTPS)'
+                                 : 'เปิดหน้านี้จากไอคอน STG Stock บนหน้าจอโฮม', 'bad');
+            return;
+        }
+        if (hasNotif && Notification.permission === 'denied') {
+            // กด "ไม่อนุญาต" ไปแล้ว เว็บขอสิทธิ์ซ้ำเองไม่ได้ ต้องให้ผู้ใช้แก้ที่เครื่อง
+            setStatus(DENIED_HELP, 'bad');
+            return;
+        }
+        navigator.serviceWorker.ready.then(function (reg) {
+            return reg.pushManager.getSubscription();
+        }).then(function (sub) {
+            if (sub) return loadPreference(sub.endpoint);
+            btnSubscribe.hidden = false;
+            setStatus('ยังไม่ได้เปิดรับแจ้งเตือนบนเครื่องนี้', 'warn');
+        });
+    }
+
+    btnSubscribe.addEventListener('click', function () {
+        // ต้องขอสิทธิ์ภายใน user gesture -- Safari บังคับ
+        setStatus('กำลังขอสิทธิ์...');
+        Promise.resolve(hasNotif ? Notification.requestPermission() : 'denied').then(function (res) {
+            if (res !== 'granted') { setStatus(res === 'denied' ? DENIED_HELP : 'ไม่ได้รับสิทธิ์แจ้งเตือน', 'bad'); return; }
+            return subscribeThisDevice();
+        }).catch(function (e) { setStatus(e.message || 'สมัครไม่สำเร็จ', 'bad'); });
+    });
+
+    toggle.addEventListener('change', function () {
+        const wanted = toggle.checked;
+        if (wanted && !confirm('ปิด "แบนเนอร์" ของ STG Stock ในตั้งค่าเครื่องแล้วใช่ไหม?\n' +
+                               'ถ้ายังไม่ได้ปิด แบนเนอร์จะเด้งทุกครั้งที่เลขเปลี่ยน')) {
+            toggle.checked = false;
+            return;
+        }
+        toggle.disabled = true;
+        setStatus('กำลังบันทึก...');
+        postJson(PREF_URL, { endpoint: currentEndpoint, frequent_badge: wanted }).then(function (r) {
+            if (!r.ok || r.redirected) throw new Error();
+            return r.json();
+        }).then(function (data) {
+            toggle.checked = !!data.frequent_badge;
+            setStatus(toggle.checked ? 'บันทึกแล้ว: เลขอัปเดตทันที' : 'บันทึกแล้ว: อัปเดตทุก 4 ชั่วโมง',
+                      toggle.checked ? 'ok' : '');
+        }).catch(function () {
+            toggle.checked = !wanted;
+            setStatus('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง', 'bad');
+        }).then(function () { toggle.disabled = false; });
+    });
+
+    if ('serviceWorker' in navigator) {
+        // ลงทะเบียนเองด้วย เพื่อให้หน้านี้ทำงานครบโดยไม่ต้องพึ่งหน้าอื่น
+        navigator.serviceWorker.register('/sw.js', { scope: '/' })
+            .catch(function (e) { say('SW register failed: ' + e.message); })
+            .then(function () { return navigator.serviceWorker.getRegistration('/'); })
+            .then(function (reg) {
+                add('Service worker', reg ? 'ลงทะเบียนแล้ว (scope ' + reg.scope + ')' : 'ยังไม่ลงทะเบียน',
+                    reg ? 'ok' : 'bad');
+            });
+    } else {
+        add('Service worker', 'เบราว์เซอร์ไม่รองรับ', 'bad');
+    }
+    initPreference();
+
+    // ---------- ปุ่มทดสอบ badge ----------
+    function applyAndReport(count) {
+        if (!hasApi) { say('ERROR: เบราว์เซอร์นี้ไม่มี setAppBadge'); return; }
+        const p = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+        Promise.resolve(p).then(
+            () => say('OK: เรียก ' + (count > 0 ? 'setAppBadge(' + count + ')' : 'clearAppBadge()') +
+                      ' สำเร็จ ไม่มี error\n(ถ้าไอคอนยังไม่ขึ้นเลข = ข้อจำกัดของ launcher/OS)'),
+            e => say('REJECTED: ' + e.name + ' — ' + e.message)
+        );
+    }
+
+    document.getElementById('btnTest').addEventListener('click', function () {
+        // ขอสิทธิ์ภายใน user gesture -- Safari บังคับ
+        if (hasNotif && Notification.permission === 'default') {
+            say('กำลังขอสิทธิ์ Notification...');
+            let r;
+            try { r = Notification.requestPermission(function (res) { say('permission = ' + res); applyAndReport(7); }); }
+            catch (e) { say('requestPermission ล้มเหลว: ' + e.message); }
+            if (r && r.then) r.then(function (res) { say('permission = ' + res); applyAndReport(7); });
+            return;
+        }
+        applyAndReport(7);
+    });
+
+    document.getElementById('btnClear').addEventListener('click', function () { applyAndReport(0); });
+})();
+</script>
+</body>
+</html>

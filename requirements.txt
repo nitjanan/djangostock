@@ -5,6 +5,7 @@
 # Core framework / deployment
 Django==4.2.29
 gunicorn==23.0.0                  # Procfile: web process (20.1.0 มีช่องโหว่ HTTP request smuggling)
+waitress==3.0.2                   # deploy/serve.py -- WSGI server บน Windows (gunicorn ใช้บน Windows ไม่ได้)
 whitenoise==5.3.0                 # MIDDLEWARE + STATICFILES_STORAGE
 dj-database-url==0.5.0            # imported in djangostock/settings.py
 python-dotenv==1.2.1              # load_dotenv() in djangostock/settings.py
@@ -45,6 +46,10 @@ segno==1.6.1                      # stock/models.py
 # Scheduling / dates
 APScheduler==3.11.0               # stock/views.py BackgroundScheduler
 python-dateutil==2.8.2            # stock/views.py rrule
+
+# Web Push / App Badge
+pywebpush==2.1.2                  # stock/management/commands/send_badge_push.py
+cryptography==50.0.1              # stock/management/commands/generate_vapid_keys.py
 pytz==2021.1                      # stock/models.py, views.py
 
 # ---------------------------------------------------------------------------
@@ -75,7 +80,7 @@ requests==2.32.3                  # stripe
 certifi==2021.5.30                # requests
 charset-normalizer==3.4.0         # requests
 idna==2.10                        # requests
-urllib3==2.2.3                    # requests
+urllib3==2.6.3                    # requests
 tzlocal==4.1                      # APScheduler
 tzdata==2021.5                    # tzlocal
 pytz-deprecation-shim==0.1.0.post0  # tzlocal
@@ -83,3 +88,16 @@ importlib-metadata==6.8.0         # APScheduler (py<3.10)
 zipp==3.17.0                      # importlib-metadata
 colorama==0.4.4                   # click/console output on Windows
 packaging==26.3                   # gunicorn
+py-vapid==1.9.4                   # pywebpush
+http-ece==1.2.1                   # pywebpush
+aiohttp==3.13.5                   # pywebpush
+aiohappyeyeballs==2.6.1           # aiohttp
+aiosignal==1.4.0                  # aiohttp
+async-timeout==5.0.1              # aiohttp (py<3.11)
+attrs==26.1.0                     # aiohttp
+frozenlist==1.8.0                 # aiohttp, aiosignal
+multidict==6.7.1                  # aiohttp, yarl
+propcache==0.4.1                  # aiohttp, yarl
+yarl==1.22.0                      # aiohttp
+cffi==2.0.0                       # cryptography
+pycparser==2.23                   # cffi
