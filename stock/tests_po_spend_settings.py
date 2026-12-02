@@ -20,6 +20,12 @@ from stock.models import (
 )
 
 
+def clear_seeded_oil_prices():
+    """migration 0167 ใส่ราคาย้อนหลังปี 2026 ไว้ เทสต์ราคาน้ำมันเริ่มจากตารางว่าง (rollback หลังจบแต่ละเทสต์)"""
+    MarketOilPriceDaily.objects.all().delete()
+    MarketOilPriceMonthly.objects.all().delete()
+
+
 @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage', MARKET_OIL_AUTO_FETCH=False)
 class PoSpendSettingsTestCase(TestCase):
     @classmethod
@@ -34,6 +40,9 @@ class PoSpendSettingsTestCase(TestCase):
         cls.parts = PoSpendType.objects.get(code="parts")
         cls.oil_cat = Category.objects.create(name="หมวดน้ำมันดีเซล", slug="diesel")
         cls.new_cat = Category.objects.create(name="หมวดใหม่", slug="new")
+
+    def setUp(self):
+        clear_seeded_oil_prices()
 
     def login(self, user):
         self.client.force_login(user)
