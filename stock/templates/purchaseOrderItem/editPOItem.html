@@ -542,6 +542,13 @@
             {% if cpMismatch %}
               <div class="alert alert-warning py-2">ราคา/รายการไม่ตรงกับใบเปรียบเทียบราคา กรุณาดึงข้อมูลใหม่ หรือส่งให้ผู้อนุมัติพิจารณา</div>
             {% endif %}
+            {% if canPullFromCP %}
+              {# form แยกจากฟอร์มหลักของหน้า (ห้ามซ้อนฟอร์ม) #}
+              <form method="post" action="{% url 'pullPOFromComparisonPrice' po.id %}" class="mb-2 hidden-print" onsubmit="return confirm('ดึงข้อมูลจากใบเปรียบเทียบราคามาแทนที่ ราคา รายการสินค้า และผู้จำหน่าย ? ข้อมูลที่ยังไม่บันทึกในหน้านี้จะหายไป')">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-sync-alt"></i> ดึงข้อมูลจากใบเปรียบเทียบราคา</button>
+              </form>
+            {% endif %}
             <dl class="row po-meta mb-0">
               <dt class="col-5">เลขที่ใบสั่งซื้อ</dt>
               <dd class="col-7 font-weight-bold">{{po.ref_no}}</dd>

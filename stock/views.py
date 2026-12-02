@@ -44,7 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
-from .po_follow_cp import cp_special_approver_users, sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp
+from .po_follow_cp import cp_final_approver, selected_cpd, cp_special_approver_users,sole_special_approver, cp_fully_approved, po_matches_cp, settle_waiting_pos, submit_po_follow_cp
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -3635,6 +3635,60 @@ def requestPOReApprove(request, po_id):
     return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
 
 @login_required(login_url='signIn')
+@require_http_methods(["POST"])
+def pullPOFromComparisonPrice(request, po_id):
+    """ดึงข้อมูลร้านที่เลือกในใบเปรียบเทียบราคามาแทนที่ในใบสั่งซื้อฉบับแก้ไข (ราคา รายการสินค้า ผู้จำหน่าย เครดิต ภาษี ที่อยู่ ผู้อนุมัติ)
+    ไม่แตะวันที่รับของ ประเภท การส่ง หมายเหตุ ขนส่ง การประเมินร้าน และสถานะอนุมัติ
+    ดึงแล้วต้องบันทึก/ส่งอนุมัติใหม่ จึงล้างสถานะรอใบเปรียบเทียบ รับเฉพาะ POST (มี CSRF)"""
+    po = get_object_or_404(PurchaseOrder, id = po_id)
+
+    def check(po):
+        forbidden = po_edit_forbidden(request.user, po)
+        if forbidden:
+            return forbidden
+        if not po.is_re_approve:
+            return HttpResponseForbidden('ดึงข้อมูลจากใบเปรียบเทียบราคาได้เฉพาะใบสั่งซื้อฉบับแก้ไข')
+        if not po.cp_id:
+            return HttpResponseForbidden('ใบสั่งซื้อนี้ไม่ได้มาจากใบเปรียบเทียบราคา')
+        if po.cp.is_cancel:
+            return HttpResponseForbidden('ใบเปรียบเทียบราคาถูกยกเลิกแล้ว')
+        return None
+
+    forbidden = check(po)
+    if forbidden:
+        return forbidden
+
+    with transaction.atomic():
+        #ล็อกแถวใบสั่งซื้อแล้วเช็คซ้ำ กันคำขอที่ส่งมาพร้อมกันคัดลอกรายการซ้อนกัน
+        po = PurchaseOrder.objects.select_for_update().get(id = po_id)
+        forbidden = check(po)
+        if forbidden:
+            return forbidden
+        cp = po.cp
+        cpd = selected_cpd(cp)
+        if cpd is None:
+            messages.error(request, 'ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' ได้ เนื่องจากยังไม่ได้เลือกผู้จำหน่าย')
+            return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
+
+        po.distributor = cp.select_bidder
+        po.credit = cpd.credit
+        po.vat_type = cpd.vat_type
+        po.quotation_pdf = cpd.quotation_pdf
+        po.address_company = cp.address_company
+        #ผู้อนุมัติตามใบเปรียบเทียบ (ถ้ายังไม่มี เช่นผู้อนุมัติพิเศษยังไม่ถูกกำหนด คงผู้อนุมัติเดิมไว้)
+        final_approver = cp_final_approver(cp)
+        if final_approver is not None:
+            po.approver_user = final_approver
+        po.is_wait_cp = False
+        po.auto_approved_by_cp = False
+        #ลบรายการเดิมก่อน เพราะ copy_cp_price_and_items_to_po สร้างรายการเพิ่ม (และ save ใบสั่งซื้อให้)
+        PurchaseOrderItem.objects.filter(po = po).delete()
+        copy_cp_price_and_items_to_po(po, cp)
+
+    messages.success(request, 'ดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' แล้ว กรุณาตรวจสอบและบันทึก')
+    return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
+
+@login_required(login_url='signIn')
 def editPOItem(request, po_id, isFromPR, isReApprove):
     #isReApprove ใน URL ไม่ใช้ตัดสินสิทธิ ใช้สถานะในฐานข้อมูล (po.is_re_approve ตั้งโดย requestPOReApprove) แทน
     po_data = get_object_or_404(PurchaseOrder, id = po_id)
@@ -3907,6 +3961,8 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
         #ใบสั่งซื้อจากใบเปรียบเทียบราคาที่ใบเปรียบเทียบยังอนุมัติไม่ครบ / ฉบับแก้ไขที่ไม่ตรงกับใบเปรียบเทียบ
         'cpNotApproved': po.cp_id is not None and not cp_fully_approved(po.cp),
         'cpMismatch': inReApprove and po.cp_id is not None and not po_matches_cp(po, po.cp),
+        #ปุ่มดึงข้อมูลจากใบเปรียบเทียบราคา (เฉพาะฉบับแก้ไขที่มาจากใบเปรียบเทียบที่ยังไม่ยกเลิก)
+        'canPullFromCP': bool(inReApprove and po.cp_id and not po.cp.is_cancel),
         #เช็ควงเงินเฉพาะปุ่มบันทึกและส่งอนุมัติ (มีเฉพาะใบที่ยังรออนุมัติ)
         'poAmountMax': po_amount_max_without_cp(po) if canSaveDraft else None,
         'itemList':itemList,

@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib.auth.models import Group, User
 from django.utils import timezone
 from django.test import Client, TestCase, override_settings
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from stock.models import (
@@ -779,3 +780,228 @@ class SettleWaitingTestCase(TestCase):
         self.assertTrue(other_po.is_wait_cp)
         self.assertTrue(cancelled_po.is_wait_cp)
         self.assertEqual(self.po.approver_status_id, 2)
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class PullFromCPTestCase(TestCase):
+    """pullPOFromComparisonPrice: ดึงข้อมูลร้านที่เลือกจากใบเปรียบเทียบมาแทนที่ในใบสั่งซื้อฉบับแก้ไข"""
+
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username='pull_cp_user', password='password')
+        self.cp_approver = User.objects.create_user(username='pull_cp_appr', password='password')
+        self.special_approver = User.objects.create_user(username='pull_cp_special', password='password')
+        self.client.login(username='pull_cp_user', password='password')
+        session = self.client.session
+        session['company_code'] = 'HO'
+        session.save()
+
+        self.branch = BaseBranchCompany.objects.create(id="1", code="HO", name="Head Office")
+        self.vat_type = BaseVatType.objects.create(id="1", name="Vat 7%")
+        self.address = BaseAddress.objects.create(name_th="Test Company", address="123 Test St")
+        self.address2 = BaseAddress.objects.create(name_th="Other Company", address="456 Other St")
+        BranchCompanyBaseAdress.objects.create(branch_company=self.branch, address=self.address)
+        self.credit = BaseCredit.objects.create(name="Cash")
+        self.credit2 = BaseCredit.objects.create(name="30 days")
+        self.distributor = Distributor.objects.create(
+            id="dist_pull_1", name="Old Distributor", credit=self.credit, vat_type=self.vat_type,
+        )
+        self.distributor2 = Distributor.objects.create(
+            id="dist_pull_2", name="New Distributor", credit=self.credit2, vat_type=self.vat_type,
+        )
+        self.po_type = BasePOType.objects.create(id="po_type_pull", name="Standard PO")
+        self.unit = BaseUnit.objects.create(name="ชิ้น")
+        self.delivery = BaseDelivery.objects.create(name="คลังสินค้า")
+        for i, name in ((1, "รอดำเนินการ"), (2, "อนุมัติ"), (3, "ไม่อนุมัติ"), (4, "ไม่ต้องอนุมัติ")):
+            BaseApproveStatus.objects.create(id=i, name=name)
+
+        self.requisit = Requisition.objects.create(
+            purchase_requisition_id=1, pr_ref_no="PR-PULL-001", name=self.user,
+            chief_approve_user_name=self.user, supplies_approve_user_name=self.user, branch_company=self.branch,
+        )
+        PurchaseRequisition.objects.create(requisition=self.requisit, branch_company=self.branch)
+        self.req_item = RequisitionItem.objects.create(
+            requisition_id=1, requisit=self.requisit, product_name='Item 1', quantity=5, quantity_pr=5,
+        )
+        self.req_item2 = RequisitionItem.objects.create(
+            requisition_id=2, requisit=self.requisit, product_name='Item 2', quantity=3, quantity_pr=3,
+        )
+        self.cp = ComparisonPrice.objects.create(
+            organizer=self.user, branch_company=self.branch, address_company=self.address,
+            select_bidder=self.distributor, approver_user=self.cp_approver, ref_no='CP-PULL-1',
+            examiner_status_id=2, approver_status_id=2, is_draft=False, approver_update=timezone.now(),
+        )
+        self.cpd = ComparisonPriceDistributor.objects.create(
+            cp=self.cp, distributor=self.distributor, credit=self.credit, vat_type=self.vat_type,
+            total_price=Decimal('100.00'), discount='0', total_after_discount=Decimal('100.00'),
+            vat=Decimal('7.00'), amount=Decimal('107.00'), freight=Decimal('0.00'), is_select=True,
+        )
+        ComparisonPriceItem.objects.create(
+            cp=self.cp.id, bidder=self.cpd, item=self.req_item, quantity=Decimal('5'), unit=self.unit,
+            unit_price=Decimal('20'), discount='0', price=Decimal('100.00'),
+        )
+        self.po = PurchaseOrder.objects.create(
+            cp=self.cp, vat_type=self.vat_type, ref_no='PO-PULL-1', distributor=self.distributor,
+            credit=self.credit, stockman_user=self.user, approver_user=self.user, branch_company=self.branch,
+            address_company=self.address, po_type=self.po_type, approver_status_id=1, is_draft=True,
+            due_receive_update=datetime.date(2026, 7, 20), note='หมายเหตุเดิม', shipping='EMS',
+            delivery=self.delivery,
+        )
+        copy_cp_price_and_items_to_po(self.po, self.cp)
+        self.po.is_re_approve = True
+        self.po.re_approve_requested_at = timezone.now() - datetime.timedelta(hours=1)
+        self.po.save()
+        #ใบเปรียบเทียบเปลี่ยนไปหลังใบสั่งซื้อคัดลอกไปแล้ว: เปลี่ยนร้านเป็นร้านใหม่ ราคาและรายการต่างจากเดิม
+        self.cp.select_bidder = self.distributor2
+        self.cp.address_company = self.address2
+        self.cp.save()
+        self.cpd2 = ComparisonPriceDistributor.objects.create(
+            cp=self.cp, distributor=self.distributor2, credit=self.credit2, vat_type=self.vat_type,
+            total_price=Decimal('300.00'), discount='0', total_after_discount=Decimal('300.00'),
+            vat=Decimal('21.00'), amount=Decimal('321.00'), freight=Decimal('0.00'), is_select=True,
+        )
+        ComparisonPriceItem.objects.create(
+            cp=self.cp.id, bidder=self.cpd2, item=self.req_item, quantity=Decimal('5'), unit=self.unit,
+            unit_price=Decimal('40'), discount='0', price=Decimal('200.00'),
+        )
+        ComparisonPriceItem.objects.create(
+            cp=self.cp.id, bidder=self.cpd2, item=self.req_item2, quantity=Decimal('2'), unit=self.unit,
+            unit_price=Decimal('50'), discount='0', price=Decimal('100.00'),
+        )
+
+    def _url(self, po=None):
+        return reverse('pullPOFromComparisonPrice', kwargs={'po_id': (po or self.po).id})
+
+    def _edit_url(self):
+        return reverse('editPOItem', kwargs={'po_id': self.po.id, 'isFromPR': 'False', 'isReApprove': 'True'})
+
+    def _snapshot(self):
+        self.po.refresh_from_db()
+        return (
+            self.po.distributor_id, self.po.credit_id, self.po.amount, self.po.approver_user_id,
+            sorted(PurchaseOrderItem.objects.filter(po=self.po).values_list('id', flat=True)),
+        )
+
+    def test_pull_copies_cp_data(self):
+        response = self.client.post(self._url())
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, self._edit_url())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.distributor, self.distributor2)
+        self.assertEqual(self.po.credit, self.credit2)
+        self.assertEqual(self.po.vat_type, self.vat_type)
+        self.assertEqual(self.po.address_company, self.address2)
+        self.assertEqual(self.po.approver_user, self.cp_approver)
+        self.assertEqual(self.po.total_price, Decimal('300.00'))
+        self.assertEqual(self.po.vat, Decimal('21.00'))
+        self.assertEqual(self.po.amount, Decimal('321.00'))
+        #ไม่ซ้อนรายการเดิม: จำนวนแถว = แถวของใบเปรียบเทียบ
+        self.assertEqual(PurchaseOrderItem.objects.filter(po=self.po).count(), 2)
+        self.assertTrue(po_matches_cp(self.po, self.cp))
+        self.assertIn('ดึงข้อมูลจากใบเปรียบเทียบราคา CP-PULL-1 แล้ว กรุณาตรวจสอบและบันทึก',
+                      [str(m) for m in get_messages(response.wsgi_request)])
+
+    def test_pull_keeps_po_only_fields(self):
+        self.client.post(self._url())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.due_receive_update, datetime.date(2026, 7, 20))
+        self.assertEqual(self.po.po_type, self.po_type)
+        self.assertEqual(self.po.delivery, self.delivery)
+        self.assertEqual(self.po.note, 'หมายเหตุเดิม')
+        self.assertEqual(self.po.shipping, 'EMS')
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertTrue(self.po.is_re_approve)
+        self.assertTrue(self.po.is_draft)
+        self.assertIsNotNone(self.po.re_approve_requested_at)
+
+    def test_pull_clears_waiting_state(self):
+        self.po.is_wait_cp = True
+        self.po.auto_approved_by_cp = True
+        self.po.save()
+        self.client.post(self._url())
+        self.po.refresh_from_db()
+        self.assertFalse(self.po.is_wait_cp)
+        self.assertFalse(self.po.auto_approved_by_cp)
+
+    def test_pull_while_cp_pending_allowed(self):
+        self.cp.approver_status_id = 1
+        self.cp.save()
+        response = self.client.post(self._url())
+        self.assertEqual(response.status_code, 302)
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.amount, Decimal('321.00'))
+        self.assertEqual(self.po.distributor, self.distributor2)
+
+    def test_pull_special_cp_uses_special_approver(self):
+        self.cp.is_special_approve_cm = True
+        self.cp.special_approver_user = self.special_approver
+        self.cp.save()
+        self.client.post(self._url())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_user, self.special_approver)
+
+    def test_pull_special_cp_without_special_approver_keeps_approver(self):
+        self.cp.is_special_approve_cm = True
+        self.cp.special_approver_user = None
+        self.cp.save()
+        self.client.post(self._url())
+        self.po.refresh_from_db()
+        self.assertEqual(self.po.approver_user, self.user)
+        self.assertEqual(self.po.amount, Decimal('321.00'))
+
+    def test_get_not_allowed(self):
+        before = self._snapshot()
+        self.assertEqual(self.client.get(self._url()).status_code, 405)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_not_owner(self):
+        User.objects.create_user(username='pull_cp_other', password='password')
+        self.client.login(username='pull_cp_other', password='password')
+        session = self.client.session
+        session['company_code'] = 'HO'
+        session.save()
+        before = self._snapshot()
+        self.assertEqual(self.client.post(self._url()).status_code, 403)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_not_re_approve(self):
+        self.po.is_re_approve = False
+        self.po.save()
+        before = self._snapshot()
+        self.assertEqual(self.client.post(self._url()).status_code, 403)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_po_not_from_cp(self):
+        self.po.cp = None
+        self.po.save()
+        before = self._snapshot()
+        self.assertEqual(self.client.post(self._url()).status_code, 403)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_cp_cancelled(self):
+        self.cp.is_cancel = True
+        self.cp.save()
+        before = self._snapshot()
+        self.assertEqual(self.client.post(self._url()).status_code, 403)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_cp_without_selected_bidder(self):
+        self.cp.select_bidder = None
+        self.cp.save()
+        before = self._snapshot()
+        response = self.client.post(self._url())
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, self._edit_url())
+        self.assertIn('ไม่สามารถดึงข้อมูลจากใบเปรียบเทียบราคา CP-PULL-1 ได้ เนื่องจากยังไม่ได้เลือกผู้จำหน่าย',
+                      [str(m) for m in get_messages(response.wsgi_request)])
+        self.assertEqual(self._snapshot(), before)
+
+    def test_pull_button_shown_only_on_re_approve(self):
+        response = self.client.get(self._edit_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self._url())
+        self.po.is_re_approve = False
+        self.po.save()
+        response = self.client.get(self._edit_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, self._url())
