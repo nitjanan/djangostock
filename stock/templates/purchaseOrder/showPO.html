@@ -109,6 +109,9 @@
                 {% if po.is_re_approve == True %}
                   <b class="text-danger">***ฉบับแก้ไข</b>
                 {% endif %}
+                {% if po.is_wait_cp %}
+                  <span class="badge badge-warning">รอใบเปรียบเทียบอนุมัติ</span>
+                {% endif %}
                 {% for item in items %}
                   {% if item.item.requisit.memorandum_pdf %}
                     {% ifchanged item.item.requisit.memorandum_pdf %}

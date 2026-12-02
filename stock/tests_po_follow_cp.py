@@ -1005,3 +1005,46 @@ class PullFromCPTestCase(TestCase):
         response = self.client.get(self._edit_url())
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self._url())
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class CancelWarningAndBadgeTestCase(TestCase):
+    """เตือนใบสั่งซื้อที่ยังใช้งานตอนยกเลิกใบเปรียบเทียบ และ badge รอใบเปรียบเทียบอนุมัติ"""
+
+    def setUp(self):
+        #ใช้ fixture ชุดเดียวกับ SettleWaitingTestCase (cp, po ที่ is_wait_cp)
+        SettleWaitingTestCase.setUp(self)
+        self.client = self._client(self.organizer)
+
+    _client = SettleWaitingTestCase._client
+
+    def test_cancel_cp_modal_lists_active_po(self):
+        response = self.client.get(reverse('showComparePricePO', args=(self.cp.id, 1)))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'ใบเปรียบเทียบนี้มีใบสั่งซื้อที่ยังใช้งานอยู่: PO-SETTLE-1')
+        self.assertContains(response, 'กรุณายกเลิกใบสั่งซื้อเองหากไม่ใช้แล้ว')
+
+    def test_cancel_cp_modal_no_warning_without_active_po(self):
+        self.po.is_cancel = True
+        self.po.save()
+        response = self.client.get(reverse('showComparePricePO', args=(self.cp.id, 1)))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'ใบเปรียบเทียบนี้มีใบสั่งซื้อที่ยังใช้งานอยู่')
+
+    def test_view_po_shows_wait_badge(self):
+        response = self.client.get(reverse('viewPO'), {'tab': 'draft'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'PO-SETTLE-1')
+        self.assertContains(response, 'รอใบเปรียบเทียบอนุมัติ')
+
+    def test_view_po_no_badge_when_not_waiting(self):
+        self.po.is_wait_cp = False
+        self.po.save()
+        response = self.client.get(reverse('viewPO'), {'tab': 'draft'})
+        self.assertContains(response, 'PO-SETTLE-1')
+        self.assertNotContains(response, 'รอใบเปรียบเทียบอนุมัติ')
+
+    def test_show_po_shows_wait_badge(self):
+        response = self.client.get(reverse('showPO', args=(self.po.id, 1)))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'รอใบเปรียบเทียบอนุมัติ')

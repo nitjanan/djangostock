@@ -76,6 +76,7 @@
                   <th scope="row">
                     <a class="lt-ref {% if po.is_re_approve %}text-danger{% endif %}" href="{% url 'showPO' po.id 1 %}">{{ po.ref_no }}</a>
                     {% if po.is_draft %}<span class="badge badge-secondary">แบบร่าง</span>{% endif %}
+                    {% if po.is_wait_cp %}<span class="badge badge-warning">รอใบเปรียบเทียบอนุมัติ</span>{% endif %}
                     <span class="lt-sub">{{ po.created|date:"d/m/Y" }}</span>
                     {% if po.over_amount_max is not None %}
                     <div class="mt-1" title="ยอดเงินตั้งแต่ {{ po.over_amount_max|floatformat:2|intcomma }} บาทขึ้นไป (วงเงินอนุมัติใบสั่งซื้อ) กรุณาออกใบเปรียบเทียบราคาก่อน">

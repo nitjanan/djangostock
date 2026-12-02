@@ -5246,6 +5246,7 @@ def showComparePricePO(request, cp_id, mode):
             'isSpecialCP':isSpecialCP,
             'form':form,
             'cancel_form':cancel_form,
+            'activePOs':PurchaseOrder.objects.filter(cp=cp, is_cancel=False),
             'bc':bc,
             page: "tab-active",
             show: "show",
