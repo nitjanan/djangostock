@@ -3681,11 +3681,13 @@ def pullPOFromComparisonPrice(request, po_id):
             po.approver_user = final_approver
         po.is_wait_cp = False
         po.auto_approved_by_cp = False
+        #ข้อมูลเปลี่ยนโดยไม่ผ่านการตรวจตอนส่งอนุมัติ จึงกลับเป็นแบบร่างเสมอ (ออกจากคิวผู้อนุมัติ) ต้องกดบันทึกและส่งอนุมัติใหม่
+        po.is_draft = True
         #ลบรายการเดิมก่อน เพราะ copy_cp_price_and_items_to_po สร้างรายการเพิ่ม (และ save ใบสั่งซื้อให้)
         PurchaseOrderItem.objects.filter(po = po).delete()
         copy_cp_price_and_items_to_po(po, cp)
 
-    messages.success(request, 'ดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' แล้ว กรุณาตรวจสอบและบันทึก')
+    messages.success(request, 'ดึงข้อมูลจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' แล้ว ใบสั่งซื้อกลับเป็นแบบร่าง กรุณาตรวจสอบและกดบันทึกและส่งอนุมัติอีกครั้ง')
     return redirect('editPOItem', po_id = po.id, isFromPR = 'False', isReApprove = 'True')
 
 @login_required(login_url='signIn')

@@ -898,7 +898,7 @@ class PullFromCPTestCase(TestCase):
         #ไม่ซ้อนรายการเดิม: จำนวนแถว = แถวของใบเปรียบเทียบ
         self.assertEqual(PurchaseOrderItem.objects.filter(po=self.po).count(), 2)
         self.assertTrue(po_matches_cp(self.po, self.cp))
-        self.assertIn('ดึงข้อมูลจากใบเปรียบเทียบราคา CP-PULL-1 แล้ว กรุณาตรวจสอบและบันทึก',
+        self.assertIn('ดึงข้อมูลจากใบเปรียบเทียบราคา CP-PULL-1 แล้ว ใบสั่งซื้อกลับเป็นแบบร่าง กรุณาตรวจสอบและกดบันทึกและส่งอนุมัติอีกครั้ง',
                       [str(m) for m in get_messages(response.wsgi_request)])
 
     def test_pull_keeps_po_only_fields(self):
@@ -913,6 +913,20 @@ class PullFromCPTestCase(TestCase):
         self.assertTrue(self.po.is_re_approve)
         self.assertTrue(self.po.is_draft)
         self.assertIsNotNone(self.po.re_approve_requested_at)
+
+    def test_pull_on_submitted_po_returns_to_draft(self):
+        self.po.is_draft = False
+        self.po.save()
+        queue = lambda: PurchaseOrder.objects.filter(
+            approver_status_id=1, amount__gt=0, is_draft=False, approver_user=self.cp_approver, id=self.po.id)
+        self.po.approver_user = self.cp_approver
+        self.po.save()
+        self.assertTrue(queue().exists())
+        self.client.post(self._url())
+        self.po.refresh_from_db()
+        self.assertTrue(self.po.is_draft)
+        self.assertEqual(self.po.approver_status_id, 1)
+        self.assertFalse(queue().exists())
 
     def test_pull_clears_waiting_state(self):
         self.po.is_wait_cp = True
