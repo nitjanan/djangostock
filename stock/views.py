@@ -44,7 +44,7 @@ from .exp_repair_docs import collect_repair_docs
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs
 from .po_spend_summary import collect_po_spend_summary
-from .po_follow_cp import cp_special_approver_users, sole_special_approver
+from .po_follow_cp import cp_special_approver_users, sole_special_approver, cp_fully_approved, po_matches_cp, submit_po_follow_cp
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
 from stock.models import MarketOilPriceDaily, PoSpendType
@@ -3694,6 +3694,7 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
     form = PurchaseOrderForm(instance=po_data)
     if request.method == "POST":
         isDraft = canSaveDraft and is_save_draft(request)
+        blockedMsg = None
         formset = PurchaseOrderItemInlineFormset(request.POST, request.FILES, instance=po_data)
         price_form = PurchaseOrderPriceForm(request.POST, instance=po_data)
         form = PurchaseOrderForm(request.POST, request.FILES, instance=po_data)
@@ -3720,109 +3721,133 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
             #เลือกสินค้าได้เฉพาะรายการที่อยู่ในใบสั่งซื้อนี้ (itemList)
             if formset_has_item_outside(formset, set(po_items.values_list('item_id', flat = True))):
                 return item_outside_response()
-            # save ราคาใบ po
-            price = price_form.save(commit=False)
-            #คงราคาเดิมไว้ ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
-            for field, value in locked_price_value.items():
-                setattr(price, field, value)
-            if not price.discount:
-                price.discount = 0.00
-            if not price.freight:
-                price.freight = 0.00
+            #ใบสั่งซื้อฉบับแก้ไขจากใบเปรียบเทียบราคา กดบันทึกและส่งอนุมัติ: ผลขึ้นกับสถานะใบเปรียบเทียบและความตรงกัน
+            #ตรวจความตรงกันจากข้อมูลที่บันทึกแล้ว (รายการอยู่ในฐานข้อมูลหลัง formset.save) จึงบันทึกทั้งหมดใน transaction เดียว
+            #ถ้าไม่ผ่าน (blocked_*) rollback ทั้งหมด ไม่มีอะไรถูกบันทึก
+            followCP = inReApprove and po_data.cp_id is not None and not isDraft
+            blockedMsg = None
+            with transaction.atomic():
+                # save ราคาใบ po
+                price = price_form.save(commit=False)
+                #คงราคาเดิมไว้ ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
+                for field, value in locked_price_value.items():
+                    setattr(price, field, value)
+                if not price.discount:
+                    price.discount = 0.00
+                if not price.freight:
+                    price.freight = 0.00
 
-            're approve po'
-            if inReApprove:
-                #เปิดให้ผู้อนุมัติ อนุมัติรายการใหม่
-                price.approver_status_id = 1
-                price.approver_update = None
-                #เปลี่ยนสถานะยกเลิก เป็นรายการปกติ
-                price.is_cancel = False
-                price.cancel_reason = None
-            #บันทึกแบบร่าง ยังไม่ส่งไปหาผู้อนุมัติ / บันทึกและส่งอนุมัติ
-            if canSaveDraft:
-                price.is_draft = isDraft
-            #ใบที่ออกจากใบเปรียบเทียบราคา (ที่อนุมัติแล้ว) ซึ่งเคยบันทึกแบบร่างไว้ ให้อนุมัติอัตโนมัติตอนส่ง
-            #ฉบับแก้ไขต้องให้ผู้อนุมัติอนุมัติใหม่เสมอ
-            if wasDraft and not isDraft and price.cp_id and not inReApprove:
-                auto_approve_po_from_cp(price, price.cp)
-            price.save()
+                're approve po'
+                if inReApprove:
+                    #เปิดให้ผู้อนุมัติ อนุมัติรายการใหม่
+                    price.approver_status_id = 1
+                    price.approver_update = None
+                    #เปลี่ยนสถานะยกเลิก เป็นรายการปกติ
+                    price.is_cancel = False
+                    price.cancel_reason = None
+                #บันทึกแบบร่าง ยังไม่ส่งไปหาผู้อนุมัติ / บันทึกและส่งอนุมัติ
+                if canSaveDraft:
+                    price.is_draft = isDraft
+                #บันทึกแบบร่างแล้วไม่รอใบเปรียบเทียบอีก (ส่งอนุมัติใหม่จะตั้งค่านี้ตามผลของ submit_po_follow_cp)
+                if isDraft:
+                    price.is_wait_cp = False
+                #ใบที่ออกจากใบเปรียบเทียบราคา (ที่อนุมัติแล้ว) ซึ่งเคยบันทึกแบบร่างไว้ ให้อนุมัติอัตโนมัติตอนส่ง
+                #ฉบับแก้ไขต้องให้ผู้อนุมัติอนุมัติใหม่เสมอ
+                if wasDraft and not isDraft and price.cp_id and not inReApprove:
+                    auto_approve_po_from_cp(price, price.cp)
+                price.save()
 
-            #ประเมินร้านค้า
-            rate_contact = form_rate.save(commit=False)
-            rate_contact.po = po_data
-            rate_contact.organizer_user = po_data.stockman_user
-            #ประเมินผู้จำหน่ายของใบสั่งซื้อนี้เสมอ (ช่อง distributor ในฟอร์มประเมินอาจว่าง ทำให้คะแนนหายเงียบๆ)
-            rate_contact.distributor_id = po_data.distributor_id or rate_contact.distributor_id
-            if rate_contact.distributor_id and rate_contact.price_rate and rate_contact.quantity_rate and rate_contact.service_rate and rate_contact.safety_rate:
-                rate_contact.save()
+                #ประเมินร้านค้า
+                rate_contact = form_rate.save(commit=False)
+                rate_contact.po = po_data
+                rate_contact.organizer_user = po_data.stockman_user
+                #ประเมินผู้จำหน่ายของใบสั่งซื้อนี้เสมอ (ช่อง distributor ในฟอร์มประเมินอาจว่าง ทำให้คะแนนหายเงียบๆ)
+                rate_contact.distributor_id = po_data.distributor_id or rate_contact.distributor_id
+                if rate_contact.distributor_id and rate_contact.price_rate and rate_contact.quantity_rate and rate_contact.service_rate and rate_contact.safety_rate:
+                    rate_contact.save()
 
-            po_form = form.save()
-            #แก้เลขที่ผูก cp po_ref_no
-            try:
-                cp = ComparisonPrice.objects.get(id = po_form.cp_id)
-                cp.po_ref_no = po_form.ref_no
-                cp.save()
-            except ComparisonPrice.DoesNotExist:
-                pass
-
-            # save po item
-            #ไม่บันทึกการแก้ไขรายการสินค้า ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
-            if isLockPOItem:
-                return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
-
-            instances = formset.save(commit=False)
-            for instance in instances:
-                instance.save()
+                po_form = form.save()
+                #แก้เลขที่ผูก cp po_ref_no
                 try:
-                    r_item = RequisitionItem.objects.get(id = instance.item.id)
-                    #คำนวนหาจำนวนสินค้าในใบเปรียบเทียบและใบสั่งซื้อที่ทำไปแล้ว 24-09-2022
-                    sum_po_cp = calculateSumQuantityCPAndPOItem(instance.item)
-                    remain = r_item.quantity_pr - sum_po_cp
+                    cp = ComparisonPrice.objects.get(id = po_form.cp_id)
+                    cp.po_ref_no = po_form.ref_no
+                    cp.save()
+                except ComparisonPrice.DoesNotExist:
+                    pass
 
-                    r_item.quantity_used = sum_po_cp
+                # save po item
+                #ไม่บันทึกการแก้ไขรายการสินค้า ถ้าใบสั่งซื้อสร้างจากใบเปรียบเทียบราคา
+                if isLockPOItem:
+                    return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
 
-                    if remain <= 0:
-                        r_item.is_used = True
-                        r_item.save()
+                instances = formset.save(commit=False)
+                for instance in instances:
+                    instance.save()
+                    try:
+                        r_item = RequisitionItem.objects.get(id = instance.item.id)
+                        #คำนวนหาจำนวนสินค้าในใบเปรียบเทียบและใบสั่งซื้อที่ทำไปแล้ว 24-09-2022
+                        sum_po_cp = calculateSumQuantityCPAndPOItem(instance.item)
+                        remain = r_item.quantity_pr - sum_po_cp
+
+                        r_item.quantity_used = sum_po_cp
+
+                        if remain <= 0:
+                            r_item.is_used = True
+                            r_item.save()
+                            #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
+                            check_item = RequisitionItem.objects.filter(requisit = r_item.requisit, is_used = False).distinct()
+                            if not check_item:
+                                try:
+                                    pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
+                                    pr.is_complete = True
+                                    pr.save()
+                                except:
+                                    pass
+                        else:
+                            r_item.is_used = False
+                            r_item.save()
+                            pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
+                            pr.is_complete = False
+                            pr.save()
+                    except RequisitionItem.DoesNotExist:
+                        pass
+                for obj in formset.deleted_objects:
+                    try:
+                        d_item = RequisitionItem.objects.get(id = obj.item.id)
+                        d_item.quantity_used = calculateSumQuantityCPAndPOItem(obj.item) - obj.quantity
+                        d_item.is_used = False
+                        d_item.save()
                         #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
-                        check_item = RequisitionItem.objects.filter(requisit = r_item.requisit, is_used = False).distinct()
-                        if not check_item:
+                        check_item = RequisitionItem.objects.filter(requisit = d_item.requisit, is_used = False).distinct()
+                        if check_item:
                             try:
-                                pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
-                                pr.is_complete = True
+                                pr = PurchaseRequisition.objects.get(requisition = d_item.requisit)
+                                pr.is_complete = False
                                 pr.save()
                             except:
                                 pass
+                    except RequisitionItem.DoesNotExist:
+                        pass
+                    obj.delete()
+                formset.save_m2m()
+                if followCP:
+                    cp_outcome = submit_po_follow_cp(price, price.cp)
+                    if cp_outcome == 'blocked_mismatch':
+                        blockedMsg = 'ราคา/รายการไม่ตรงกับใบเปรียบเทียบราคา ต้องรอใบเปรียบเทียบอนุมัติก่อน หรือกดดึงข้อมูลจากใบเปรียบเทียบราคา'
+                    elif cp_outcome == 'blocked_cp':
+                        blockedMsg = 'ใบเปรียบเทียบราคา %s ไม่อนุมัติหรือถูกยกเลิก ไม่สามารถส่งอนุมัติใบสั่งซื้อได้' % (price.cp.ref_no,)
+                    if blockedMsg:
+                        transaction.set_rollback(True)
                     else:
-                        r_item.is_used = False
-                        r_item.save()
-                        pr = PurchaseRequisition.objects.get(requisition = r_item.requisit)
-                        pr.is_complete = False
-                        pr.save()
-                except RequisitionItem.DoesNotExist:
-                    pass
-            for obj in formset.deleted_objects:
-                try:
-                    d_item = RequisitionItem.objects.get(id = obj.item.id)
-                    d_item.quantity_used = calculateSumQuantityCPAndPOItem(obj.item) - obj.quantity
-                    d_item.is_used = False
-                    d_item.save()
-                    #เช็คว่าดึงรายการในใบขอเบิกไปใช้หมดหรือยัง
-                    check_item = RequisitionItem.objects.filter(requisit = d_item.requisit, is_used = False).distinct()
-                    if check_item:
-                        try:
-                            pr = PurchaseRequisition.objects.get(requisition = d_item.requisit)
-                            pr.is_complete = False
-                            pr.save()
-                        except:
-                            pass
-                except RequisitionItem.DoesNotExist:
-                    pass
-                obj.delete()
-            formset.save_m2m()
-            return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
+                        price.save()
+            if not blockedMsg:
+                return redirect_list_focus('viewPO', price, request) #กลับหน้ารายการ แล้วเลื่อนไปที่แถวของใบนี้
         #บันทึกไม่ผ่าน แจ้งเตือนช่องที่ผิด (บางช่องอยู่ใน hidden input ผู้ใช้มองไม่เห็น)
-        messages.error(request, 'บันทึก' + ('แบบร่าง' if isDraft else '') + 'ไม่สำเร็จ: ' + ', '.join(collect_form_errors([form, price_form, form_rate], formset)))
+        if blockedMsg:
+            #ส่งอนุมัติไม่ได้ (ข้อมูลที่บันทึกถูก rollback แล้ว) แสดงหน้าเดิม
+            messages.error(request, blockedMsg)
+        else:
+            messages.error(request, 'บันทึก' + ('แบบร่าง' if isDraft else '') + 'ไม่สำเร็จ: ' + ', '.join(collect_form_errors([form, price_form, form_rate], formset)))
     else:
         formset = PurchaseOrderItemInlineFormset(instance=po_data)
         price_form = PurchaseOrderPriceForm(instance=po_data)
@@ -3877,6 +3902,9 @@ def editPOItem(request, po_id, isFromPR, isReApprove):
         'isLockPOItem':isLockPOItem,
         'isLockDistributor':isLockDistributor,
         'canSaveDraft':canSaveDraft,
+        #ใบสั่งซื้อจากใบเปรียบเทียบราคาที่ใบเปรียบเทียบยังอนุมัติไม่ครบ / ฉบับแก้ไขที่ไม่ตรงกับใบเปรียบเทียบ
+        'cpNotApproved': po.cp_id is not None and not cp_fully_approved(po.cp),
+        'cpMismatch': inReApprove and po.cp_id is not None and not po_matches_cp(po, po.cp),
         #เช็ควงเงินเฉพาะปุ่มบันทึกและส่งอนุมัติ (มีเฉพาะใบที่ยังรออนุมัติ)
         'poAmountMax': po_amount_max_without_cp(po) if canSaveDraft else None,
         'itemList':itemList,

@@ -350,6 +350,8 @@ class EditPOItemLockFromComparisonPriceTestCase(TestCase):
         po.is_re_approve = True
         po.approver_status_id = 1
         po.save()
+        #ฉบับแก้ไขจากใบเปรียบเทียบส่งอนุมัติได้เมื่อใบเปรียบเทียบอนุมัติครบ (ไม่ตรง -> ส่งให้ผู้อนุมัติ)
+        ComparisonPrice.objects.filter(pk=self.cp.pk).update(is_draft=False, examiner_status_id=2)
 
     def test_re_approve_url_flag_alone_does_not_unlock(self):
         po, item = self._create_po(self.cp)

@@ -4,6 +4,7 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.models import User
+from django.utils import timezone
 
 from stock.models import ComparisonPriceDistributor, ComparisonPriceItem, PositionBasePermission, PurchaseOrderItem
 
@@ -88,7 +89,49 @@ def po_matches_cp(po, cp):
         return False
     po_items = Counter(_item_key(i) for i in PurchaseOrderItem.objects.filter(po=po))
     cp_items = Counter(_item_key(i) for i in ComparisonPriceItem.objects.filter(cp=cp.id, bidder=cpd))
+    #ใบเปรียบเทียบที่ร้านที่เลือกไม่มีรายการ ถือว่าไม่ตรง (ว่างเท่ากับว่างห้ามนับว่าตรง เพราะตรงแล้วอนุมัติอัตโนมัติ)
+    if not cp_items:
+        return False
     return po_items == cp_items
+
+
+def cp_blocked(cp):
+    """ใบเปรียบเทียบถูกยกเลิก หรือมีขั้นใดไม่อนุมัติ (status 3) ใบสั่งซื้อฉบับแก้ไขจึงส่งอนุมัติไม่ได้"""
+    if cp.is_cancel:
+        return True
+    if cp.examiner_status_id == 3 or cp.approver_status_id == 3:
+        return True
+    return bool(cp.is_special_approve_cm and cp.special_approver_status_id == 3)
+
+
+def approve_po_by_cp(po, cp):
+    """ตั้งฟิลด์ให้ใบสั่งซื้ออนุมัติแล้วตามใบเปรียบเทียบที่อนุมัติครบ (ไม่ save)"""
+    po.approver_status_id = 2
+    po.approver_user = cp_final_approver(cp)
+    po.approver_update = timezone.now()
+    po.is_draft = False
+    po.is_wait_cp = False
+
+
+def submit_po_follow_cp(po, cp):
+    """ส่งอนุมัติใบสั่งซื้อฉบับแก้ไขที่มาจากใบเปรียบเทียบ ตั้งฟิลด์บน po (ไม่ save) แล้วคืนผล
+    'approved' | 'sent' | 'wait' | 'blocked_mismatch' | 'blocked_cp'
+    po_matches_cp อ่านรายการจากฐานข้อมูล ต้องเรียกหลังบันทึกรายการของ po แล้ว"""
+    if cp_blocked(cp):
+        return 'blocked_cp'
+    matches = po_matches_cp(po, cp)
+    if cp_fully_approved(cp):
+        if matches:
+            approve_po_by_cp(po, cp)
+            return 'approved'
+        po.is_draft = False
+        po.is_wait_cp = False
+        return 'sent'
+    if matches:
+        po.is_draft = True
+        po.is_wait_cp = True
+        return 'wait'
+    return 'blocked_mismatch'
 
 
 def backfill_special_and_po_approver(ComparisonPrice, PurchaseOrder, User, PositionBasePermission):
