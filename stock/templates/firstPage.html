@@ -2,6 +2,7 @@
 {% load static %}
 
 {% block css %}
+{% include '_mobile_tap.html' %}
 <style>
   .fp-dash {
     --fp-pr: #4cb4c7;
@@ -156,6 +157,24 @@
   .fp-row:hover {
     background: #fafbfc;
   }
+  /* ทั้งแถวกดเปิดเอกสารได้แบบรายการใน app: ลิงก์เลขที่เอกสารขยายเต็มแถว ปุ่มอนุมัติอยู่ชั้นบน */
+  .fp-row {
+    position: relative;
+    cursor: pointer;
+  }
+  .fp-ref::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  .fp-approve {
+    position: relative;
+    z-index: 2;
+  }
+  .fp-row.m-tap.is-pressed {
+    background: #e6ebf0;
+  }
   .fp-row-main {
     flex: 1 1 auto;
     min-width: 0;
@@ -234,8 +253,10 @@
       padding: .6rem .75rem;
     }
     .fp-approve {
-      padding: .4rem .9rem;
+      min-height: 42px;
+      padding: .5rem 1rem;
       font-size: .95rem;
+      border-radius: 8px;
     }
   }
 </style>

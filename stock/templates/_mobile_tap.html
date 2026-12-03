@@ -1,5 +1,5 @@
 {% comment %}
-ความรู้สึกตอนกดแบบ mobile app สำหรับหน้าที่เข้าจาก /mobileMenu/
+ความรู้สึกตอนกดแบบ mobile app สำหรับหน้าที่เข้าจาก /mobileMenu/ และหน้าแรก (firstPage.html) ของผู้อนุมัติ
 - กดแล้วปุ่ม/การ์ดยุบลงเล็กน้อยและเข้มขึ้น + ระลอกคลื่น (ripple) จากจุดที่นิ้วแตะ
 - ปิดกรอบสีฟ้าตอนแตะของ browser และตัดหน่วง 300ms ของการแตะสองครั้งเพื่อซูม
 ใช้ class .is-pressed ที่ใส่ด้วย JS ตอน pointerdown แทน :active เพราะ iOS Safari ไม่แสดง :active ถ้าไม่มี touch listener
@@ -56,9 +56,49 @@
         transition: border-color .12s ease, box-shadow .12s ease;
     }
 
+    /* ---------- เปลี่ยนหน้าแบบ app ----------
+       หน้าเก่าจางออก หน้าใหม่เลื่อนขึ้นนิดหนึ่งแล้วจางเข้า แถบ navbar ด้านบนอยู่นิ่ง
+       ใช้ View Transitions ของ browser (Chrome/Edge/Android, Safari 18.2+) ตัวที่ไม่รองรับจะโหลดหน้าแบบเดิม
+       ต้องมีทั้งหน้าต้นทางและปลายทาง คือหน้าที่ include ไฟล์นี้ */
+    @view-transition { navigation: auto; }
+
+    #content > nav.navbar:first-of-type { view-transition-name: m-topbar; }
+
+    ::view-transition-old(root) { animation: m-page-out .16s ease-in both; }
+    ::view-transition-new(root) { animation: m-page-in .28s cubic-bezier(.2, .8, .2, 1) both; }
+
+    @keyframes m-page-out { to { opacity: 0; } }
+    @keyframes m-page-in { from { opacity: 0; transform: translateY(14px); } }
+
+    /* แถบโหลดบางๆ ด้านบน ขึ้นทันทีที่กดลิงก์/ส่งฟอร์ม ระหว่างรอ server ตอบ */
+    .m-progress {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 2000;
+        height: 3px;
+        width: 0;
+        opacity: 0;
+        pointer-events: none;
+        background: linear-gradient(90deg, #4cb4c7, #1e88e5);
+        box-shadow: 0 0 6px rgba(30, 136, 229, .6);
+        border-radius: 0 2px 2px 0;
+    }
+
+    .m-progress.is-loading {
+        opacity: 1;
+        animation: m-progress 8s cubic-bezier(.08, .7, .2, 1) forwards;
+    }
+
+    @keyframes m-progress {
+        0% { width: 0; }
+        100% { width: 92%; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
         .m-tap, .m-tap.is-pressed { transition: none; transform: none; }
         .m-ripple { display: none; }
+        ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
     }
 </style>
 <script>
@@ -68,10 +108,11 @@
         '.btn', 'button:not(.close)', '.page-link', '.upload-label', '.cl-more',
         '.select2-selection', 'a > .card', 'a.card', '.list-card', '.card[onclick]',
         'details > summary', '.dropdown-item', '.list-group-item-action',
-        'input[type=submit]', 'input[type=button]'
+        'input[type=submit]', 'input[type=button]',
+        '.fp-stat', '.fp-row'
     ].join(',');
-    var CARD = 'a > .card, a.card, .list-card, .card[onclick]';
-    var FLAT = 'details > summary, .dropdown-item, .list-group-item-action';
+    var CARD = 'a > .card, a.card, .list-card, .card[onclick], .fp-stat';
+    var FLAT = 'details > summary, .dropdown-item, .list-group-item-action, .fp-row';
 
     function target(e) {
         var el = e.target.closest ? e.target.closest(TAP) : null;
@@ -125,5 +166,57 @@
     window.addEventListener('scroll', release, { passive: true });
     //ทำให้ iOS Safari ใช้ :active ได้ด้วย
     document.addEventListener('touchstart', function () {}, { passive: true });
+
+    // ---------- แถบโหลดตอนเปลี่ยนหน้า ----------
+    var bar = null, barTimer = null;
+
+    function startBar() {
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'm-progress';
+            document.body.appendChild(bar);
+        }
+        bar.classList.remove('is-loading');
+        void bar.offsetWidth; //เริ่ม animation ใหม่
+        bar.classList.add('is-loading');
+        //ลิงก์ที่เป็นการดาวน์โหลดไฟล์จะไม่เปลี่ยนหน้า กันแถบค้าง
+        clearTimeout(barTimer);
+        barTimer = setTimeout(stopBar, 10000);
+    }
+
+    function stopBar() {
+        clearTimeout(barTimer);
+        if (bar) bar.classList.remove('is-loading');
+    }
+
+    //ลิงก์ที่จะพาไปหน้าใหม่ในแท็บเดิมจริงๆ เท่านั้น
+    function isPageLink(a) {
+        if (a.hasAttribute('download')) return false;
+        if (a.target && a.target !== '_self') return false;
+        var href = a.getAttribute('href') || '';
+        if (!href || href.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(href)) return false;
+        var u = new URL(a.href, location.href);
+        if (u.origin !== location.origin) return false;
+        if (u.pathname === location.pathname && u.search === location.search && u.hash) return false;
+        //ไฟล์/รายงานที่เปิดเป็นไฟล์ ไม่ได้เปลี่ยนหน้า
+        if (/^\/(media|export)\//.test(u.pathname) || /\.(pdf|xlsx?|csv|zip|png|jpe?g)$/i.test(u.pathname)) return false;
+        return true;
+    }
+
+    //ฟังที่ document ตอน bubble: onclick="return confirm(...)" ที่ผู้ใช้กดยกเลิกจะ preventDefault มาก่อนแล้ว
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var a = e.target.closest ? e.target.closest('a[href]') : null;
+        if (a && isPageLink(a)) startBar();
+    });
+
+    document.addEventListener('submit', function (e) {
+        var f = e.target;
+        if (e.defaultPrevented || (f.target && f.target !== '_self')) return;
+        startBar();
+    });
+
+    //กลับมาด้วยปุ่ม back (หน้าจาก cache) ไม่ให้แถบค้าง
+    window.addEventListener('pageshow', stopBar);
 })();
 </script>
