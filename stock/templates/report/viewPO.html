@@ -11,7 +11,7 @@
 
 {% block content %}
 <div class="container my-3">
-<h3 align="center">สรุปใบสั่งซื้อที่อนุมัติ</h3>
+<h3 align="center">สรุปใบสั่งซื้อ/ใบสั่งจ้างที่อนุมัติ</h3>
 <div class="card my-3 bg-light div-shadow lf">
   <div class="card-body">
     <form method="get" id="po-filter-form">
@@ -107,7 +107,7 @@
       <table class="table table-striped lt">
         <thead class="table-active">
           <tr>
-            <th scope="col">รหัสใบสั่งซื้อ</th>
+            <th scope="col">รหัสใบสั่งซื้อ/ใบสั่งจ้าง</th>
             <th scope="col" class="lt-hide-lg">รหัส CM / PR</th>
             <th scope="col" class="lt-bd-col">ผู้จำหน่าย</th>
             <th scope="col" class="dl-items-col">รายการสินค้า</th>
@@ -152,7 +152,7 @@
             <td class="lt-hide-md">{% if po.is_receive %}<span class="lt-pill st-info"><small>รับแล้ว:</small> {{ po.receive_update|date:"d/m/Y" }}</span>{% else %}<span class="lt-pill st-1">ยังไม่รับ</span>{% endif %}</td>
           </tr>
         {% empty %}
-          <tr class="lt-empty-row"><td colspan="8">ไม่พบใบสั่งซื้อ</td></tr>
+          <tr class="lt-empty-row"><td colspan="8">ไม่พบใบสั่งซื้อ/ใบสั่งจ้าง</td></tr>
         {% endfor %}
         </tbody>
       </table>

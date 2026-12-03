@@ -14,7 +14,7 @@
 {% block content %}
 <div class="container">
   {% include '_messages_alert.html' %}
-    <h3 align="center">ใบสั่งซื้อ</h3>
+    <h3 align="center">ใบสั่งซื้อ/ใบสั่งจ้าง</h3>
     <div class="card my-3 bg-light div-shadow lf">
         <div class="card-body">
           <form method="get">
@@ -59,7 +59,7 @@
             <table class="table table-striped lt">
               <thead class="thead-dark">
                 <tr>
-                  <th scope="col">รหัสใบสั่งซื้อ</th>
+                  <th scope="col">รหัสใบสั่งซื้อ/ใบสั่งจ้าง</th>
                   <th scope="col" class="lt-hide-lg">รหัส CM / PR</th>
                   <th scope="col">ผู้จำหน่าย</th>
                   <th scope="col" class="dl-items-col">รายการสินค้า</th>
@@ -78,7 +78,7 @@
                     {% if po.is_draft %}<span class="badge badge-secondary">แบบร่าง</span>{% endif %}
                     <span class="lt-sub">{{ po.created|date:"d/m/Y" }}</span>
                     {% if po.over_amount_max is not None %}
-                    <div class="mt-1" title="ยอดเงินตั้งแต่ {{ po.over_amount_max|floatformat:2|intcomma }} บาทขึ้นไป (วงเงินอนุมัติใบสั่งซื้อ) กรุณาออกใบเปรียบเทียบราคาก่อน">
+                    <div class="mt-1" title="ยอดเงินตั้งแต่ {{ po.over_amount_max|floatformat:2|intcomma }} บาทขึ้นไป (วงเงินอนุมัติใบสั่งซื้อ/ใบสั่งจ้าง) กรุณาออกใบเปรียบเทียบราคาก่อน">
                       <span class="lt-pill st-3"><i class="fas fa-exclamation-triangle"></i> ต้องมีใบเปรียบเทียบราคา</span>
                       <span class="lt-sub text-danger">ยอดตั้งแต่ {{ po.over_amount_max|floatformat:2|intcomma }} บาทขึ้นไป</span>
                     </div>
@@ -122,13 +122,13 @@
                     {% if po.approver_status_id == 1 and request.user == po.stockman_user %}
                       <a href="{% if po.is_re_approve %}{% url 'editPOItem' po.id False True %}{% else %}{% url 'editPOItem' po.id False False %}{% endif %}" class="btn btn-secondary btn-sm"><i class="fas fa-edit"></i> แก้ไข</a>
                       {% if not po.is_re_approve %}
-                        <a onclick="return confirm('คุณต้องการลบใบสั่งซื้อนี้หรือไม่ ?')" href="{% url 'removePO' po.id %}" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash-alt"></i> ลบ</a>
+                        <a onclick="return confirm('คุณต้องการลบใบสั่งซื้อ/ใบสั่งจ้างนี้หรือไม่ ?')" href="{% url 'removePO' po.id %}" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash-alt"></i> ลบ</a>
                       {% endif %}
                     {% elif request.user.is_superuser %}
                       {% if po.approver_status_id == 1 %}
                         <a href="{% if po.is_re_approve %}{% url 'editPOItem' po.id False True %}{% else %}{% url 'editPOItem' po.id False False %}{% endif %}" class="btn btn-secondary btn-sm"><i class="fas fa-edit"></i> แก้ไข</a>
                       {% endif %}
-                      <a onclick="return confirm('คุณต้องการลบใบสั่งซื้อนี้หรือไม่ ?')" href="{% url 'removePO' po.id %}" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash-alt"></i> ลบ</a>
+                      <a onclick="return confirm('คุณต้องการลบใบสั่งซื้อ/ใบสั่งจ้างนี้หรือไม่ ?')" href="{% url 'removePO' po.id %}" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash-alt"></i> ลบ</a>
                     {% endif %}
                     {% if po.quotation_pdf %}
                       <a href="/media/{{ po.quotation_pdf }}" class="btn btn-outline-success btn-sm" target="_blank"><i class="fas fa-file-download"></i> ใบเสนอราคา</a>
@@ -136,7 +136,7 @@
                   {% endspaceless %}</td>
                 </tr>
               {% empty %}
-                <tr class="lt-empty-row"><td colspan="{% if tab != 'reject' %}9{% else %}8{% endif %}">ไม่พบใบสั่งซื้อ</td></tr>
+                <tr class="lt-empty-row"><td colspan="{% if tab != 'reject' %}9{% else %}8{% endif %}">ไม่พบใบสั่งซื้อ/ใบสั่งจ้าง</td></tr>
               {% endfor %}
               </tbody>
             </table>

@@ -10,7 +10,7 @@
 
 {% block content %}
 <div class="container">
-    <h3 align="center">ใบสั่งซื้อที่ยังไม่ได้รับเข้า</h3>
+    <h3 align="center">ใบสั่งซื้อ/ใบสั่งจ้างที่ยังไม่ได้รับเข้า</h3>
     <div class="card my-3 bg-light div-shadow lf">
         <div class="card-body">
           <form method="get">
@@ -47,7 +47,7 @@
             <table class="table table-striped lt">
               <thead class="thead-dark">
                 <tr>
-                  <th scope="col">รหัสใบสั่งซื้อ</th>
+                  <th scope="col">รหัสใบสั่งซื้อ/ใบสั่งจ้าง</th>
                   <th scope="col">รหัส CM / PR</th>
                   <th scope="col">ผู้จำหน่าย</th>
                   <th scope="col">ขนส่งโดย</th>
@@ -76,7 +76,7 @@
                   </td>
                 </tr>
               {% empty %}
-                <tr class="lt-empty-row"><td colspan="7">ไม่พบใบสั่งซื้อที่ยังไม่ได้รับเข้า</td></tr>
+                <tr class="lt-empty-row"><td colspan="7">ไม่พบใบสั่งซื้อ/ใบสั่งจ้างที่ยังไม่ได้รับเข้า</td></tr>
               {% endfor %}
               </tbody>
             </table>

@@ -393,7 +393,7 @@ class BaseIsoCode(models.Model):
     r_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบขอเบิก")
     pr_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบขอซื้อ")
     cm_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบเปรียบเทียบ")
-    po_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบสั่งซื้อ")
+    po_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบสั่งซื้อ/ใบสั่งจ้าง")
 
     class Meta:
         db_table = 'BaseIsoCode'
@@ -1009,14 +1009,14 @@ class BaseSparesType(models.Model):
         return str(self.name)
     
 class BasePOType(models.Model):
-    id = models.CharField(primary_key=True, max_length=255, unique=True, verbose_name="รหัสประเภทใบสั่งซื้อ")#เก็บไอดีประเภทใบสั่งซื้อ
-    name = models.CharField(max_length=255,unique=True, verbose_name="ชื่อประเภทใบสั่งซื้อ")
+    id = models.CharField(primary_key=True, max_length=255, unique=True, verbose_name="รหัสประเภทใบสั่งซื้อ/ใบสั่งจ้าง")#เก็บไอดีประเภทใบสั่งซื้อ/ใบสั่งจ้าง
+    name = models.CharField(max_length=255,unique=True, verbose_name="ชื่อประเภทใบสั่งซื้อ/ใบสั่งจ้าง")
 
     class Meta:
         db_table = 'BasePOType'
         ordering=('id',)
-        verbose_name = 'ประเภทใบสั่งซื้อ'
-        verbose_name_plural = 'ข้อมูลประเภทใบสั่งซื้อ'
+        verbose_name = 'ประเภทใบสั่งซื้อ/ใบสั่งจ้าง'
+        verbose_name_plural = 'ข้อมูลประเภทใบสั่งซื้อ/ใบสั่งจ้าง'
     
     def __str__(self):
         return str(self.name)
@@ -1532,7 +1532,7 @@ class PurchaseOrder(models.Model):
     total_after_discount = models.DecimalField(max_digits=12, decimal_places=2, blank = True, null = True)#จำนวนเงินหลังหักส่วนลด
     vat = models.DecimalField(max_digits=12, decimal_places=2, blank = True, null = True)#ภาษี
     amount = models.DecimalField(max_digits=12, decimal_places=2, blank = True, null = True)#จำนวนเงินทั้งสิ้น
-    note = models.TextField(blank=True, null = True, verbose_name="หมายเหตุ")
+    note = models.TextField(blank=True, null = True, verbose_name="หมายเหตุ/เงื่อนไขการสั่งซื้อ/สั่งจ้าง")
     freight = models.DecimalField(max_digits=12, decimal_places=2, blank = True, null = True)#ค่าขนส่ง
     stockman_user = models.ForeignKey(
         User,
@@ -2328,7 +2328,7 @@ class PmRoundItem(models.Model):
 class DocumentChangeLog(models.Model):
     DOC_TYPE_CHOICES = (
         ('CP', 'ใบเปรียบเทียบราคา'),
-        ('PO', 'ใบสั่งซื้อ'),
+        ('PO', 'ใบสั่งซื้อ/ใบสั่งจ้าง'),
     )
     ACTION_CHOICES = (
         ('create', 'สร้าง'),
@@ -2354,7 +2354,7 @@ class DocumentChangeLog(models.Model):
             models.Index(fields=['doc_type', 'doc_id']),
         ]
         verbose_name = 'log การแก้ไขเอกสาร'
-        verbose_name_plural = 'log การแก้ไขใบเปรียบเทียบราคาและใบสั่งซื้อ'
+        verbose_name_plural = 'log การแก้ไขใบเปรียบเทียบราคาและใบสั่งซื้อ/ใบสั่งจ้าง'
 
     def __str__(self):
         return '{} {} {} {}'.format(self.doc_ref_no, self.model_name, self.get_action_display(), self.created)

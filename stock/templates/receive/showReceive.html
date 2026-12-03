@@ -49,7 +49,7 @@
               <strong>ใบรับสินค้า : {{rc.ref_no}}</strong><br>
               วันที่ : {{rc.created | date:"d/m/Y"}}<br>
               เครดิต : {{rc.po.credit}} &emsp;ครบกำหนด : {{rc.due_date | date:"d/m/Y"}} <br><br>
-              ใบสั่งซื้อ : {{rc.po.ref_no}}&emsp;วันที่ : {{rc.po.created | date:"d/m/Y"}}<br> 
+              ใบสั่งซื้อ/ใบสั่งจ้าง : {{rc.po.ref_no}}&emsp;วันที่ : {{rc.po.created | date:"d/m/Y"}}<br> 
               วันที่กำหนดรับของ : {{rc.po.due_receive_update}} ขนส่งโดย : {{rc.po.shipping}}
             </address>
           </div>
@@ -162,7 +162,7 @@
                   <h6>FM-PU-004 Rev.00</h6>
                   <button type="button" class="btn btn-outline-info pull-right hidden-print" onclick="scrollToTop();window.print();">
                       <i class="fas fa-print"></i>
-                      ปริ้นใบสั่งซื้อ
+                      ปริ้นใบสั่งซื้อ/ใบสั่งจ้าง
                   </button>
                 </div>
             </div>

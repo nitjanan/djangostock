@@ -123,7 +123,7 @@
               <a class="lt-link" href="{% url 'showRequisition' item.item.requisit.id 4 %}" title="ใบขอเบิก">{{ item.item.requisit.ref_no }}</a>
               <a class="lt-link" href="{% url 'showPR' item.item.requisit.purchase_requisition_id 4 %}" title="ใบขอซื้อ">{{ item.item.requisit.pr_ref_no }}</a>
               {% if item.po.cp.ref_no %}<a class="lt-link {% if item.po.cp.is_re_approve %}text-danger{% endif %}" href="{% url 'showComparePricePO' item.po.cp.id 4 %}" title="ใบเปรียบเทียบ">{{ item.po.cp.ref_no }}</a>{% endif %}
-              <a class="lt-link {% if item.po.is_re_approve %}text-danger{% endif %}" href="{% url 'showPO' item.po.id 4 %}" title="ใบสั่งซื้อ">{{ item.po.ref_no }}</a>
+              <a class="lt-link {% if item.po.is_re_approve %}text-danger{% endif %}" href="{% url 'showPO' item.po.id 4 %}" title="ใบสั่งซื้อ/ใบสั่งจ้าง">{{ item.po.ref_no }}</a>
             </td>
           </tr>
         {% empty %}
