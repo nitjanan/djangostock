@@ -141,10 +141,14 @@ jobs:
         with:
           python-version: '3.9'
           cache: pip
+      # mirror ของ Ubuntu บน runner เคยไม่ตอบจน apt-get update ค้างจนหมดเวลา job (20 นาที)
+      # ตั้ง timeout + retry ของ apt และจำกัดเวลาขั้นนี้ ถ้า mirror ล่มจะรู้ผลเร็ว แล้วกด Re-run ได้
       - name: Install MySQL client headers
+        timeout-minutes: 5
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libmysqlclient-dev pkg-config
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          sudo apt-get $APT_OPTS update
+          sudo apt-get $APT_OPTS install -y libmysqlclient-dev pkg-config
       - run: pip install -r requirements.txt
       # ให้ migrate สร้างตารางก่อน check จะโหลด urls / forms (กันโค้ดที่ query ตอน import)
       - name: Apply migrations

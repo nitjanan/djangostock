@@ -60,10 +60,14 @@ jobs:
           cache: pip
 
       # mysqlclient ใน requirements.txt ไม่มี wheel บน Linux ต้อง build เอง ต้องมี mysql_config
+      # mirror ของ Ubuntu บน runner เคยไม่ตอบจน apt-get update ค้างจนหมดเวลา job (20 นาที)
+      # ตั้ง timeout + retry ของ apt และจำกัดเวลาขั้นนี้ ถ้า mirror ล่มจะรู้ผลเร็ว แล้วกด Re-run ได้
       - name: Install MySQL client headers
+        timeout-minutes: 5
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libmysqlclient-dev pkg-config
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          sudo apt-get $APT_OPTS update
+          sudo apt-get $APT_OPTS install -y libmysqlclient-dev pkg-config
 
       - name: Install dependencies
         run: pip install -r requirements.txt
