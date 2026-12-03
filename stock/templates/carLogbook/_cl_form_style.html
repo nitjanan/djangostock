@@ -85,6 +85,35 @@
         margin-bottom: 12px;
     }
 
+    /* ข้อความบอกว่าไมล์เริ่มต้นดึงจากเลขไมล์ล่าสุด: แถบบาง 1 บรรทัด (ใช้บนมือถือ) */
+    .cl-mile-hint {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        margin-top: 6px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-size: .75rem;
+        line-height: 1.4;
+        background: #f1f3f5;
+        color: #6c757d;
+    }
+
+    .cl-mile-hint.is-filled {
+        background: #fff3cd;
+        color: #7a5a00;
+    }
+
+    .cl-mile-hint.is-filled b {
+        font-weight: 600;
+    }
+
+    /* ช่องไมล์เริ่มต้นที่ระบบเติมให้ */
+    .cl-mile-filled {
+        border-color: #f0ad00 !important;
+        background: #fffbea !important;
+    }
+
     .cl-field:last-child {
         margin-bottom: 0;
     }

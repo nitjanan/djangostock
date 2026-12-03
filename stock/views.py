@@ -10485,6 +10485,79 @@ def startDateInMonth(day):
     result = dt.replace(day=1).date()
     return f"{result}"
 
+#รหัสสินค้า express ของน้ำยาหม้อน้ำ / น้ำกลั่น (ไม่มี prefix เฉพาะเหมือนน้ำมัน)
+CL_COOLANT_CODES = {'GE-G0-009', 'GE-G0-342', 'GE-G0-458', 'GE-G0-175', 'GE-G0-375', 'GE-G0-348', 'GE-G0-190'}
+CL_DW_WATER_CODES = {'GE-G0-006', 'LB-G0-064'}
+
+#ประเภทสินค้า (stktyp) ของ express แต่ละบริษัทสะกดไม่เหมือนกัน
+CL_DIESEL_STKTYP = {'น้ำมันดีเซล', 'ดีเซล', 'น้ำมัน'}
+CL_BENZINE_STKTYP = {'เบนซิล'}
+CL_LUBE_STKTYP = {'น้ำมันหล่อลื่น', 'น้ำมันหล่อ', 'นำมันหล่อลื่น'}
+
+def carLogFluidField(stkcod, stktyp):
+    '''จับคู่รายการใบจ่ายสินค้าภายใน (ExOESTND) กับคอลัมน์น้ำมัน/ของเหลวของรายงานบันทึกการใช้รถ ไม่ตรงคอลัมน์ไหน = None
+    ดู stktyp ก่อน: ดีเซล/เบนซิล ตัดสินจาก stktyp อย่างเดียว ส่วนน้ำมันหล่อลื่นแยกเป็นน้ำมันเครื่อง/ไฮโดรลิค/จารบี ด้วยรหัสสินค้า
+    น้ำยาหม้อน้ำ/น้ำกลั่น ไม่มี stktyp ของตัวเอง (อยู่ใน อะไหล่ หรือว่าง) จึงดูจากรหัสสินค้า'''
+    typ = (stktyp or '').strip()
+    code = (stkcod or '').strip().upper()
+    if typ in CL_DIESEL_STKTYP:
+        return 'oil'
+    if typ in CL_BENZINE_STKTYP:
+        return 'gas'
+    if typ in CL_LUBE_STKTYP:
+        if code.startswith('OT-GL'):
+            return 'engine'
+        if code.startswith('OT-GH'):
+            return 'hydraulic'
+        if code.startswith('OT-GE'):
+            return 'grease'
+        return None  #น้ำมันเกียร์ เบรค พวงมาลัย ฯลฯ ไม่มีคอลัมน์
+    if code in CL_COOLANT_CODES:
+        return 'coolant'
+    if code in CL_DW_WATER_CODES:
+        return 'DW_water'
+    return None
+
+def getCarFluidsFromExpress(company_in, cars, start_date, end_date):
+    '''ปริมาณน้ำมัน/ของเหลวที่จ่ายให้รถ จากใบจ่ายสินค้าภายในของ express (ExOESTNH/ExOESTND)
+    ผูกกับรถด้วย ExOESTNH.remark = "ชื่อรถ:รหัสรถ" คืนค่า {(car_id, docdat): {field: ปริมาณรวม}}'''
+    remark_to_car = {f"{car.name}:{car.code}": car.id for car in cars}
+    result = defaultdict(lambda: defaultdict(Decimal))
+    if not remark_to_car:
+        return result
+
+    #เอกสารอะไหล่ (invoice_code) และน้ำมัน (oi_invoice_code) ของบริษัทที่เลือก
+    doc_q = Q()
+    for b in BaseBranchCompany.objects.filter(code__in=company_in, affiliated__isnull=False).select_related('affiliated'):
+        for prefix in {b.invoice_code, b.oi_invoice_code}:
+            if prefix:
+                doc_q |= Q(comcod=b.affiliated.name, docnum__startswith=prefix)
+    if not doc_q:
+        return result
+
+    doc_key = {}  #(docnum, comcod) -> (car_id, docdat)
+    for docnum, comcod, docdat, remark in ExOESTNH.objects.using('pg_db').filter(
+        doc_q,
+        docdat__range=(start_date, end_date),
+        remark__in=list(remark_to_car),
+    ).values_list('docnum', 'comcod', 'docdat', 'remark'):
+        doc_key[(docnum, comcod.strip())] = (remark_to_car[remark], docdat)
+    if not doc_key:
+        return result
+
+    comcods = {comcod for _, comcod in doc_key}
+    docnums = list({docnum for docnum, _ in doc_key})
+    for i in range(0, len(docnums), 1000):
+        for docnum, comcod, stkcod, stktyp, ordqty in ExOESTND.objects.using('pg_db').filter(
+            docnum__in=docnums[i:i + 1000],
+            comcod__in=comcods,
+        ).values_list('docnum', 'comcod', 'stkcod', 'stktyp', 'ordqty'):
+            key = doc_key.get((docnum, comcod.strip()))
+            field = carLogFluidField(stkcod, stktyp)
+            if key and field and ordqty:
+                result[key][field] += ordqty
+    return result
+
 def excelDailyCL(request):
     active = request.session.get('company_code', 'ALL')
     company_in = findCompanyIn(request)
@@ -10513,8 +10586,11 @@ def excelDailyCL(request):
     car_all = CarLogbook.objects.filter(my_q).values_list('car', flat=True).distinct()
     cars = BaseCar.objects.filter(id__in = car_all)
 
-    #ดึงใบบันทึกการใช้รถในช่วงวันที่ครั้งเดียว แล้วจัดกลุ่มตามรถใน python (เดิม query ทุกรถ x ทุกวัน ทำให้โหลดช้า)
+    #น้ำมัน/ของเหลว ดึงจากใบจ่ายสินค้าภายในของ express แทนช่องที่คนขับกรอกในใบบันทึกการใช้รถ
     cl_sum_fields = ('oil', 'gas', 'engine', 'hydraulic', 'grease', 'coolant', 'DW_water')
+    fluids_by_car_date = getCarFluidsFromExpress(company_in, cars, startDate, endDate)
+
+    #ดึงใบบันทึกการใช้รถในช่วงวันที่ครั้งเดียว แล้วจัดกลุ่มตามรถใน python (เดิม query ทุกรถ x ทุกวัน ทำให้โหลดช้า)
     logs_by_car = defaultdict(list)
     for log in CarLogbook.objects.filter(
         car__in = car_all,
@@ -10524,15 +10600,16 @@ def excelDailyCL(request):
         'id', 'car_id', 'created', 'mile_start', 'mile_end', 'note',
         'job1', 'job2', 'job3', 'job4', 'job5', 'job6',
         'name__first_name', 'name__last_name', 'branch_company__name',
-        *cl_sum_fields
     ).order_by('created', 'id'):
         log['full_name'] = f"{log['name__first_name'] or ''} {log['name__last_name'] or ''}"
         logs_by_car[log['car_id']].append(log)
 
-    def sum_logs(logs):
+    def sum_fluids(car_id, dates):
+        #รวมน้ำมัน/ของเหลวของรถคันนี้ในวันที่ที่ส่งมา ไม่มีข้อมูล = None (เขียนเป็นช่องว่าง)
         result = {}
         for field in cl_sum_fields:
-            values = [log[field] for log in logs if log[field] is not None]
+            values = [fluids_by_car_date[(car_id, d)][field] for d in dates
+                      if (car_id, d) in fluids_by_car_date and field in fluids_by_car_date[(car_id, d)]]
             result[f'sum_{field}'] = sum(values) if values else None
         return result
 
@@ -10563,7 +10640,7 @@ def excelDailyCL(request):
                 driver_count[log['full_name']] += 1
             driver_name = min(driver_count, key=lambda n: (-driver_count[n], n)) if driver_count else ''
 
-            data_sum = sum_logs(car_logs)
+            data_sum = sum_fluids(car.id, list_date)
 
             first_row = car_logs[0] if car_logs else None
             last_row = car_logs[-1] if car_logs else None
@@ -10594,15 +10671,15 @@ def excelDailyCL(request):
             sheet.cell(row=3, column=12, value=f"{car.code}").font = Font(bold=True)
             
             sheet.cell(row=7, column=1, value='วันที่')
-            sheet.cell(row=7, column=2, value='น้ำมันโซล่า')
-            sheet.cell(row=7, column=3, value='น้ำมันเบนซิล')
-            sheet.cell(row=7, column=4, value='น้ำมันเครื่อง')
-            sheet.cell(row=7, column=5, value='น้ำมันไฮโดรลิค')
-            sheet.cell(row=7, column=6, value='จารบี')
-            sheet.cell(row=7, column=5, value='น้ำมันไฮโดรลิค')
-            sheet.cell(row=7, column=6, value='จารบี')
-            sheet.cell(row=7, column=7, value='น้ำยาหม้อน้ำ')
-            sheet.cell(row=7, column=8, value='น้ำกลั่น')
+            #หัวกลุ่ม แถว 7 / ชื่อน้ำมันแต่ละช่อง แถว 8 (แบบเดียวกับ ระยะทาง เริ่มต้น/สิ้นสุด)
+            sheet.cell(row=7, column=2, value='ปริมาณที่ใช้จาก Express')
+            sheet.cell(row=8, column=2, value='น้ำมันโซล่า')
+            sheet.cell(row=8, column=3, value='น้ำมันเบนซิล')
+            sheet.cell(row=8, column=4, value='น้ำมันเครื่อง')
+            sheet.cell(row=8, column=5, value='น้ำมันไฮโดรลิค')
+            sheet.cell(row=8, column=6, value='จารบี')
+            sheet.cell(row=8, column=7, value='น้ำยาหม้อน้ำ')
+            sheet.cell(row=8, column=8, value='น้ำกลั่น')
 
             sheet.cell(row=7, column=9, value='ระยะทาง (เลขไมล์)')
             sheet.cell(row=7, column=11, value='รวม กม.')
@@ -10619,13 +10696,8 @@ def excelDailyCL(request):
 
             sheet.merge_cells(f'A6:L6')
             sheet.merge_cells(f'A7:A8')
-            sheet.merge_cells(f'B7:B8')
-            sheet.merge_cells(f'C7:C8')
-            sheet.merge_cells(f'D7:D8')
-            sheet.merge_cells(f'E7:E8')
-            sheet.merge_cells(f'F7:F8')
-            sheet.merge_cells(f'G7:G8')
-            sheet.merge_cells(f'H7:H8')
+            sheet.merge_cells(f'B7:H7')
+            sheet.cell(row=7, column=2).alignment = Alignment(horizontal='center')
 
             sheet.merge_cells(f'I7:J7')
             sheet.merge_cells(f'K7:K8')
@@ -10640,7 +10712,7 @@ def excelDailyCL(request):
                 day_logs = logs_by_date.get(ldate, [])  #เรียงตาม id
 
                 # aggregate sums
-                data = sum_logs(day_logs)
+                data = sum_fluids(car.id, [ldate])
 
                 # first and last records
                 data_first = day_logs[0] if day_logs else None
@@ -10824,7 +10896,8 @@ def createCL(request):
     active = company.code
     
     try:
-        form = CarLogbookForm(request.POST or None, initial={'branch_company': company, 'name': request.user,})
+        #ทะเบียนรถ default เป็นคันที่ผูกไว้กับ user (UserCarDepartment) เปลี่ยนเองได้
+        form = CarLogbookForm(request.POST or None, initial={'branch_company': company, 'name': request.user, 'car': ucd.car})
         #ให้ user เลือกบริษัทที่ไปทำงานได้ (default เป็นบริษัทที่สังกัด)
         bc_field = form.fields['branch_company']
         bc_field.required = True
@@ -10845,6 +10918,7 @@ def createCL(request):
 
     context = {
         'form':form,
+        'bound_car': ucd.car,
         'cl_page': "tab-active",
         'cl_show': "show",
         active :"active show",
@@ -10965,6 +11039,7 @@ def createCLRoi(request):
 
     context = {
         'form':form,
+        'bound_car': ucd.car,
         'cl_page': "tab-active",
         'cl_show': "show",
         active :"active show",
@@ -11192,8 +11267,24 @@ def excelExpensesByCarLog(request):
 
     #data = CarLogbook.objects.filter(my_q)
     #แยกตามรถ + บริษัท เพื่อให้แท็ป ALL แสดงชื่อบริษัทและดึงค่าอะไหล่จากบริษัทของแถวนั้นๆ
-    data = CarLogbook.objects.filter(my_q).values('car__id', 'car__code', 'car__name', 'branch_company__code', 'branch_company__name').annotate(s_oil = Sum('oil'), s_gas = Sum('gas'), s_engine = Sum('engine'), s_hydraulic = Sum('hydraulic'), s_grease = Sum('grease'), s_coolant = Sum('coolant'), s_DW_water = Sum('DW_water')).order_by('branch_company__code', 'car__code')
+    data = CarLogbook.objects.filter(my_q).values('car__id', 'car__code', 'car__name', 'branch_company__code', 'branch_company__name').distinct().order_by('branch_company__code', 'car__code')
     data = list(data)
+
+    #ปริมาณที่ใช้ (น้ำมัน/ของเหลว) ดึงจากใบจ่ายสินค้าภายในของ express ตามบริษัทของแถวนั้น แทนช่องที่คนขับกรอกในใบบันทึกการใช้รถ
+    fluid_fields = ('oil', 'gas', 'engine', 'hydraulic', 'grease', 'coolant', 'DW_water')
+    car_ids_by_comp = defaultdict(set)
+    for car in data:
+        car_ids_by_comp[car['branch_company__code']].add(car['car__id'])
+    fluids_total = {}  #(บริษัท, รถ) -> {field: ปริมาณรวม}
+    for comp_code, car_ids in car_ids_by_comp.items():
+        for (car_id, _docdat), sums in getCarFluidsFromExpress([comp_code], BaseCar.objects.filter(id__in=car_ids), startDate, endDate).items():
+            total = fluids_total.setdefault((comp_code, car_id), defaultdict(Decimal))
+            for field, qty in sums.items():
+                total[field] += qty
+    for car in data:
+        sums = fluids_total.get((car['branch_company__code'], car['car__id']), {})
+        for field in fluid_fields:
+            car[f's_{field}'] = sums.get(field)
     row_comps = BaseBranchCompany.objects.select_related('affiliated').in_bulk(
         {car['branch_company__code'] for car in data}, field_name='code'
     )
@@ -11298,7 +11389,7 @@ def excelExpensesByCarLog(request):
         sheet.cell(row=3, column=1, value='')
 
         row = []
-        row.extend(['ลำดับที่', 'บริษัท', 'รหัส', 'ทะเบียนรถ', 'ปริมาณที่ใช้', '', '', '', '', '', '', 'อะไหล่ + ค่าซ่อม'])
+        row.extend(['ลำดับที่', 'บริษัท', 'รหัส', 'ทะเบียนรถ', 'ปริมาณที่ใช้จาก Express', '', '', '', '', '', '', 'อะไหล่ + ค่าซ่อม'])
         row.extend(['จำนวนชั่วโมงทำงาน' for dept in exd_all])
         row.extend(['รวม'])
         sheet.append(row)
@@ -11371,6 +11462,33 @@ def excelExpensesByCarLog(request):
 
     workbook.save(response)
     return response
+
+#เลขไมล์สิ้นสุดของใบบันทึก: ใช้ mile_end (ใบร้อยเกาะ CarLogbook.save ตั้งเป็นไมล์จบเที่ยวที่มากที่สุดให้แล้ว)
+#ถ้าไม่มี (ข้อมูลเก่า) ค่อยดูไมล์จบเที่ยวสุดท้ายที่กรอก
+CL_MILE_END_FIELDS = ('mile_end', 'mile_end_job6', 'mile_end_job5', 'mile_end_job4', 'mile_end_job3', 'mile_end_job2', 'mile_end_job1')
+
+def getCarLatestMile(car_id):
+    '''เลขไมล์ล่าสุดของรถ จากใบบันทึกการใช้รถล่าสุดที่ไม่ถูกยกเลิกและมีเลขไมล์สิ้นสุด คืน (mile, ใบบันทึก) หรือ (None, None)'''
+    logs = CarLogbook.objects.filter(car_id=car_id).exclude(is_cancel=True).order_by('-created', '-id').values(
+        'ref_no', 'created', *CL_MILE_END_FIELDS
+    )[:20]
+    for log in logs:
+        for field in CL_MILE_END_FIELDS:
+            if log[field] is not None:
+                return log[field], log
+    return None, None
+
+@login_required(login_url='signIn')
+def carLatestMile(request):
+    mile, log = getCarLatestMile(request.GET.get('id_car') or None)
+    data = {'mile': None}
+    if mile is not None:
+        data = {
+            'mile': f'{mile.normalize():f}',
+            'created': log['created'].strftime('%d/%m/%Y'),
+            'ref_no': log['ref_no'] or '',
+        }
+    return JsonResponse(data)
 
 def searchPmRound(request):
     alert_pm = False
