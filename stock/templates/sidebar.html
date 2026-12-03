@@ -53,7 +53,7 @@
                             </a>
                         </li>
                         <li>
-                            <a class="{{po_page}}" href="{% url 'viewPO' %}">ใบสั่งซื้อ</a>
+                            <a class="{{po_page}}" href="{% url 'viewPO' %}">ใบสั่งซื้อ/ใบสั่งจ้าง</a>
                         </li>
                         <li>
                             <a class="{{cl_page}}" href="{% url 'viewCL' %}">ใบบันทึกการใช้รถ
@@ -82,7 +82,7 @@
                                     <span class="float-right badge badge-pill badge-warning notification mr-5">{{all_cp_ap}}</span>
                                 {% endif %}
                             </a>
-                            <a class="{{ap_po_page}}" href="{% url 'viewPOApprove' %}">ใบสั่งซื้อ
+                            <a class="{{ap_po_page}}" href="{% url 'viewPOApprove' %}">ใบสั่งซื้อ/ใบสั่งจ้าง
                                 {% if all_po_ap > 0%}
                                     <span class="float-right badge badge-pill badge-warning notification mr-5">{{all_po_ap}}</span>
                                 {% endif %}
@@ -110,7 +110,7 @@
                     </a>
                     <ul class="collapse list-unstyled {{rc_show}}" id="receiveSubmenu">
                         <li>
-                            <a class="{{rc_page}}" href="{% url 'viewReceive' %}">ใบสั่งซื้อที่ไม่ได้รับเข้า
+                            <a class="{{rc_page}}" href="{% url 'viewReceive' %}">ใบสั่งซื้อ/ใบสั่งจ้างที่ไม่ได้รับเข้า
                                 {% if rc_count > 0%}
                                     <span class="float-right badge badge-pill badge-warning notification mr-5">{{rc_count}}</span>
                                 {% endif %}
@@ -140,7 +140,7 @@
                         <a class="{{h_cp_page}}" href="{% url 'viewComparePricePOHistory' %}">ใบเปรียบเทียบราคา</a>
                     </li>
                     <li>
-                        <a class="{{h_po_page}}" href="{% url 'viewPOHistory' %}">ใบสั่งซื้อ</a>
+                        <a class="{{h_po_page}}" href="{% url 'viewPOHistory' %}">ใบสั่งซื้อ/ใบสั่งจ้าง</a>
                     </li>
                 </ul>
             </li>
@@ -163,7 +163,7 @@
                         <a class="{{h_i_cp_page}}" href="{% url 'viewComparePricePOHistoryIncomplete' %}">ใบเปรียบเทียบราคา</a>
                     </li>
                     <li>
-                        <a class="{{h_i_po_page}}" href="{% url 'viewPOHistoryIncomplete' %}">ใบสั่งซื้อ</a>
+                        <a class="{{h_i_po_page}}" href="{% url 'viewPOHistoryIncomplete' %}">ใบสั่งซื้อ/ใบสั่งจ้าง</a>
                     </li>
                 </ul>
             </li>
@@ -252,7 +252,7 @@
                     <a class="{{rp_all_page}}" href="{% url 'viewAllDetailsReport' %}">รายละเอียดการจัดซื้อทั้งหมด</a>
                 </li>
                 <li>
-                    <a class="{{rp_po_page}}" href="{% url 'viewPOReport' %}">สรุปใบสั่งซื้อที่อนุมัติ</a>
+                    <a class="{{rp_po_page}}" href="{% url 'viewPOReport' %}">สรุปใบสั่งซื้อ/ใบสั่งจ้างที่อนุมัติ</a>
                 </li>
                 <li>
                     <a class="{{rp_poi_page}}" href="{% url 'viewPOItemReport' %}">รายงานตามสินค้าที่สั่งซื้อ</a>

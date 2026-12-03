@@ -218,7 +218,7 @@ class PurchaseOrderForm(forms.ModelForm):
        super().__init__(*args, **kwargs)
        self.fields['address_company'].queryset = address_company_queryset(self.instance.branch_company)
        if self.instance.branch_company is not None:
-           self.fields['approver_user'] = forms.ModelChoiceField(label='ผู้อนุมัติใบสั่งซื้อ', queryset= po_approver_user_queryset(self.instance.branch_company, self.instance.approver_user_id), required=False)
+           self.fields['approver_user'] = forms.ModelChoiceField(label='ผู้อนุมัติใบสั่งซื้อ/ใบสั่งจ้าง', queryset= po_approver_user_queryset(self.instance.branch_company, self.instance.approver_user_id), required=False)
 
     class Meta:
        model = PurchaseOrder
@@ -239,7 +239,7 @@ class PurchaseOrderForm(forms.ModelForm):
             'quotation_pdf': _('ใบเสนอราคา'),
             'address_company': _('ที่อยู่ตามจดทะเบียน'),
             'due_receive_update': _('วันที่กำหนดรับของ'),
-            'po_type': _('ประเภทใบสั่งซื้อ'),
+            'po_type': _('ประเภทใบสั่งซื้อ/ใบสั่งจ้าง'),
         }
 
 class PurchaseOrderAddressCompanyForm(forms.ModelForm):
@@ -266,7 +266,7 @@ class PurchaseOrderFromComparisonPriceForm(forms.ModelForm):
         self.fields['address_company'].queryset = address_company_queryset(request.session.get('company_code', 'ALL'))
         #ผู้อนุมัติของใบที่ออกจาก CP ถูกดึงมาจากใบ CP จึงต้องคงไว้ใน queryset แม้ไม่มีสิทธิ CAAPO
         cp_approver_user = self.initial.get('approver_user') or self.instance.approver_user_id
-        self.fields['approver_user'] = forms.ModelChoiceField(label='ผู้อนุมัติใบสั่งซื้อ', queryset= po_approver_user_queryset(request.session.get('company_code', 'ALL'), cp_approver_user), required=False)
+        self.fields['approver_user'] = forms.ModelChoiceField(label='ผู้อนุมัติใบสั่งซื้อ/ใบสั่งจ้าง', queryset= po_approver_user_queryset(request.session.get('company_code', 'ALL'), cp_approver_user), required=False)
         #self.fields['cp'] = forms.ModelChoiceField(label='เลขที่ใบเปรียบเทียบราคา', queryset=ComparisonPrice.objects.filter(select_bidder__isnull=False, po_ref_no = "", branch_company__code = request.session.get('company_code', 'ALL')))
 
     class Meta:
@@ -282,7 +282,7 @@ class PurchaseOrderFromComparisonPriceForm(forms.ModelForm):
             'shipping': _('ขนส่งโดย'),
             'address_company': _('ที่อยู่ตามจดทะเบียน'),
             'due_receive_update': _('วันที่กำหนดรับของ'),
-            'po_type': _('ประเภทใบสั่งซื้อ'),
+            'po_type': _('ประเภทใบสั่งซื้อ/ใบสั่งจ้าง'),
         }
 
 
@@ -300,7 +300,7 @@ class PurchaseOrderPriceForm(forms.ModelForm):
         'note': forms.Textarea(attrs={'rows': 3,}),
         }
        labels = {
-            'note': _('หมายเหตุ'),
+            'note': _('หมายเหตุ/เงื่อนไขการสั่งซื้อ/สั่งจ้าง'),
             'delivery': _('สถานที่จัดส่ง'),
         } 
 
@@ -531,7 +531,7 @@ class CPSelectBidderForm(forms.ModelForm):
 
 #ใบรับสินค้า
 class ReceiveForm(forms.ModelForm):
-    po = forms.ModelChoiceField(label='เลขที่ใบสั่งซื้อ', queryset=PurchaseOrder.objects.filter(approver_status=2))
+    po = forms.ModelChoiceField(label='เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง', queryset=PurchaseOrder.objects.filter(approver_status=2))
     class Meta:
        model = Receive
        fields = ('po','tax_invoice','receive_user')
@@ -539,7 +539,7 @@ class ReceiveForm(forms.ModelForm):
             'receive_user': forms.HiddenInput(),
        }  
        labels = {
-            'po': _('เลขที่ใบสั่งซื้อ'),
+            'po': _('เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง'),
             'tax_invoice': _('เลขที่ใบกำกับภาษี'),
         }
 

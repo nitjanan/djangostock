@@ -62,7 +62,7 @@
           </div>
           <div class="col text-right">
             <address>
-              <strong>ใบสั่งซื้อ
+              <strong>ใบสั่งซื้อ/ใบสั่งจ้าง
                 {% if po.is_re_approve == True %}
                   <b class="text-danger">***ฉบับแก้ไข</b>
                 {% endif %}
@@ -74,7 +74,7 @@
                   {% endif %}
                 {% endfor %}
               </strong><br>
-              เลขที่ใบสั่งซื้อ : {{po.ref_no}}<br>
+              เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง : {{po.ref_no}}<br>
               วันที่ : {{po.created}}<br>
               เครดิต : {{po.credit}}<br>
               วันที่กำหนดรับของ : {{po.due_receive_update}} ขนส่งโดย : {{po.shipping}}
@@ -130,7 +130,7 @@
                   </div>
                 </div>
                 <div class="row">
-                  <div class="col"><p>หมายเหตุ : {% if po.note %}{{po.note|truncatechars:290}}{% endif %}</p></div>
+                  <div class="col"><p>หมายเหตุ/เงื่อนไขการสั่งซื้อ/สั่งจ้าง : {% if po.note %}{{po.note|truncatechars:290}}{% endif %}</p></div>
                 </div>
                 <div class="row">
                   <div class="col"><p>สถานที่จัดส่ง : {% if po.delivery %}{{po.delivery}}{% endif %}</p></div>
@@ -188,7 +188,7 @@
                     </p>
                     {% if isPermiss and po.approver_status_id == 1%}
                     <div class="ps-approve-buttons" style="display: flex; gap: .5rem;">
-                      <input id='submit' type='submit' name = 'status' value = 'อนุมัติ' class="btn btn-success btn hidden-print" onclick="return confirm('ต้องการอนุมัติใบสั่งซื้อนี้หรือไม่?');">
+                      <input id='submit' type='submit' name = 'status' value = 'อนุมัติ' class="btn btn-success btn hidden-print" onclick="return confirm('ต้องการอนุมัติใบสั่งซื้อ/ใบสั่งจ้างนี้หรือไม่?');">
                       <button type="button" class="btn btn-outline-danger btn hidden-print" data-toggle="modal" data-target="#rejectReasonModal">ไม่อนุมัติ</button>
                     </div>
                     {% endif %}
@@ -203,7 +203,7 @@
                 </div>
             </div>
             {% url 'editPOApprove' po.id isFromHome as reject_url %}
-            {% include '_reject_reason_modal.html' with action_url=reject_url doc_name='ใบสั่งซื้อ' %}
+            {% include '_reject_reason_modal.html' with action_url=reject_url doc_name='ใบสั่งซื้อ/ใบสั่งจ้าง' %}
           </div>
         </div>
       </div>
@@ -224,7 +224,7 @@
       {% else %}
       <button type="button" class="btn btn-outline-info d-none d-md-inline-block" onclick="printFromShowPage();">
         <i class="fas fa-print"></i>
-        ปริ้น<span class="d-none d-sm-inline">ใบสั่งซื้อ</span>
+        ปริ้น<span class="d-none d-sm-inline">ใบสั่งซื้อ/ใบสั่งจ้าง</span>
       </button>
       {% endif %}
     </div>
@@ -246,7 +246,7 @@
 {% endblock %}
 {% block javascript %}
 {% url 'showPO' po.id 2 as print_url %}
-{% include '_print_from_show_page.html' with print_url=print_url print_title='ปริ้นใบสั่งซื้อ' %}
+{% include '_print_from_show_page.html' with print_url=print_url print_title='ปริ้นใบสั่งซื้อ/ใบสั่งจ้าง' %}
 <script src="{% static 'js/thaibath.js' %}" type="text/javascript"></script>
 <script type="text/javascript">
 $(function() {

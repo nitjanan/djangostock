@@ -3351,7 +3351,7 @@ def showPO(request, po_id, mode):
     cancel_form = PurchaseOrderCancelForm(instance=po)
     if request.method == 'POST' and 'btnformCancelPO' in request.POST:
         if not can_cancel_po(request.user, po):
-            return HttpResponseForbidden('ไม่มีสิทธิขอยกเลิกใบสั่งซื้อนี้')
+            return HttpResponseForbidden('ไม่มีสิทธิขอยกเลิกใบสั่งซื้อ/ใบสั่งจ้างนี้')
         cancel_form = PurchaseOrderCancelForm(request.POST, instance=po)
         if cancel_form.is_valid():
             cc = cancel_form.save(commit=False)
@@ -3475,7 +3475,7 @@ def po_amount_over_max_message(amount_max):
     max_text = '{:,.2f}'.format(Decimal(amount_max))
     if max_text.endswith('.00'):
         max_text = max_text[:-3]
-    return 'ไม่สามารถบันทึกและส่งอนุมัติได้ เนื่องจากยอดเงินตั้งแต่ {} บาทขึ้นไปต้องมีใบเปรียบเทียบราคา กรุณาออกใบเปรียบเทียบราคาก่อนออกใบสั่งซื้อ'.format(max_text)
+    return 'ไม่สามารถบันทึกและส่งอนุมัติได้ เนื่องจากยอดเงินตั้งแต่ {} บาทขึ้นไปต้องมีใบเปรียบเทียบราคา กรุณาออกใบเปรียบเทียบราคาก่อนออกใบสั่งซื้อ/ใบสั่งจ้าง'.format(max_text)
 
 def attach_po_over_amount_max(pos):
     """หน้ารายการใบสั่งซื้อ: ตั้ง po.over_amount_max = วงเงิน CAAPO (Decimal) ให้ใบที่ยังรออนุมัติ
@@ -3615,9 +3615,9 @@ def po_edit_forbidden(user, po):
     - แก้ได้เฉพาะใบที่รออนุมัติ ใบที่ยกเลิกแล้วต้องขอเปลี่ยนแปลงรายละเอียดรายการ (requestPOReApprove) ก่อน
       ใบที่อนุมัติ/ไม่อนุมัติแล้วก็เช่นกัน (รวมถึง superuser)"""
     if not is_po_owner(user, po):
-        return HttpResponseForbidden('ไม่มีสิทธิแก้ไขใบสั่งซื้อนี้')
+        return HttpResponseForbidden('ไม่มีสิทธิแก้ไขใบสั่งซื้อ/ใบสั่งจ้างนี้')
     if po.approver_status_id != 1 or (po.is_cancel and not po.is_re_approve):
-        return HttpResponseForbidden('แก้ไขได้เฉพาะใบสั่งซื้อที่รออนุมัติ กรุณาขอเปลี่ยนแปลงรายละเอียดรายการก่อน')
+        return HttpResponseForbidden('แก้ไขได้เฉพาะใบสั่งซื้อ/ใบสั่งจ้างที่รออนุมัติ กรุณาขอเปลี่ยนแปลงรายละเอียดรายการก่อน')
     return None
 
 @login_required(login_url='signIn')
@@ -3630,7 +3630,7 @@ def requestPOReApprove(request, po_id):
     รับเฉพาะ POST (มี CSRF) และเฉพาะ can_request_po_re_approve"""
     po = get_object_or_404(PurchaseOrder, id = po_id)
     if not can_request_po_re_approve(request.user, po):
-        return HttpResponseForbidden('ไม่มีสิทธิขอเปลี่ยนแปลงรายละเอียดใบสั่งซื้อนี้')
+        return HttpResponseForbidden('ไม่มีสิทธิขอเปลี่ยนแปลงรายละเอียดใบสั่งซื้อ/ใบสั่งจ้างนี้')
 
     #ใบที่ส่งขออนุมัติใหม่ไปแล้ว (รอดำเนินการ) จะไม่ถูกดึงกลับเป็นแบบร่าง
     if po.approver_status_id != 1 or po.is_cancel:
@@ -4078,7 +4078,7 @@ DOC_LABELS = {
     'Requisition': 'ใบขอเบิก',
     'PurchaseRequisition': 'ใบขอซื้อ',
     'ComparisonPrice': 'ใบเปรียบเทียบราคา',
-    'PurchaseOrder': 'ใบสั่งซื้อ',
+    'PurchaseOrder': 'ใบสั่งซื้อ/ใบสั่งจ้าง',
 }
 
 def doc_saved_message(request, doc):
@@ -5259,12 +5259,12 @@ def createPOFromComparisonPrice(request, cp_id):
         return redirect('viewComparePricePO')
 
     if not can_create_po_from_cp(request.user, cp):
-        return HttpResponseForbidden('ไม่มีสิทธิสร้างใบสั่งซื้อจากใบเปรียบเทียบราคานี้ หรือใบเปรียบเทียบราคายังไม่ได้รับการอนุมัติ')
+        return HttpResponseForbidden('ไม่มีสิทธิสร้างใบสั่งซื้อ/ใบสั่งจ้างจากใบเปรียบเทียบราคานี้ หรือใบเปรียบเทียบราคายังไม่ได้รับการอนุมัติ')
 
     try:
         cpd = ComparisonPriceDistributor.objects.get(cp = cp, distributor = cp.select_bidder)
     except (ComparisonPriceDistributor.DoesNotExist, ComparisonPriceDistributor.MultipleObjectsReturned):
-        messages.error(request, 'ไม่สามารถสร้างใบสั่งซื้อได้ เนื่องจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' ยังไม่ได้เลือกผู้จำหน่าย')
+        messages.error(request, 'ไม่สามารถสร้างใบสั่งซื้อ/ใบสั่งจ้างได้ เนื่องจากใบเปรียบเทียบราคา ' + str(cp.ref_no) + ' ยังไม่ได้เลือกผู้จำหน่าย')
         return redirect('viewComparePricePO')
 
     with transaction.atomic():
@@ -5762,7 +5762,7 @@ def requestPRReApprove(request, pr_id):
 
     #ใบที่ยังไม่ได้ขอเปลี่ยนแปลง แต่สินค้าถูกดึงไปออกใบเปรียบเทียบราคา/ใบสั่งซื้อแล้ว ห้ามขอเปลี่ยนแปลง
     if needs_reset and is_pr_item_in_cp_or_po(pr):
-        messages.error(request, "ไม่สามารถขอเปลี่ยนแปลงรายละเอียดได้ เนื่องจากสินค้าในใบขอซื้อนี้ถูกนำไปออกใบเปรียบเทียบราคาหรือใบสั่งซื้อแล้ว")
+        messages.error(request, "ไม่สามารถขอเปลี่ยนแปลงรายละเอียดได้ เนื่องจากสินค้าในใบขอซื้อนี้ถูกนำไปออกใบเปรียบเทียบราคาหรือใบสั่งซื้อ/ใบสั่งจ้างแล้ว")
         return redirect('showPR', pr_id = pr.id, mode = 1)
 
     if needs_reset:
@@ -6393,7 +6393,7 @@ def viewAllDetailsReport(request):
         {'label': 'ใบขอเบิก', 'value': dashboard['requisitions']},
         {'label': 'ใบขอซื้อ', 'value': dashboard['purchase_reqs']},
         {'label': 'ใบเปรียบเทียบ', 'value': dashboard['comparison_prices']},
-        {'label': 'ใบสั่งซื้อ', 'value': dashboard['purchase_orders']},
+        {'label': 'ใบสั่งซื้อ/ใบสั่งจ้าง', 'value': dashboard['purchase_orders']},
         {'label': 'รวมเป็นเงิน', 'value': dashboard['po_total_price']},
         {'label': 'ส่วนลด', 'value': dashboard['po_item_discount']},
         {'label': 'ส่วนลดท้ายบิล', 'value': dashboard['po_discount']},

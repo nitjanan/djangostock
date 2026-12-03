@@ -106,7 +106,7 @@
           </div>
           <div class="col text-right">
             <address>
-              <strong>ใบสั่งซื้อ
+              <strong>ใบสั่งซื้อ/ใบสั่งจ้าง
                 {% if po.is_re_approve == True %}
                   <b class="text-danger">***ฉบับแก้ไข</b>
                 {% endif %}
@@ -118,7 +118,7 @@
                   {% endif %}
                 {% endfor %}
               </strong><br>
-              เลขที่ใบสั่งซื้อ : {{po.ref_no}}<br>
+              เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง : {{po.ref_no}}<br>
               วันที่ : {{po.created}}<br>
               เครดิต : {{po.credit}}<br>
               วันที่กำหนดรับของ : {{po.due_receive_update}} ขนส่งโดย : {{po.shipping}}
@@ -174,7 +174,7 @@
                   </div>
                 </div>
                 <div class="row">
-                  <div class="col"><p>หมายเหตุ : {% if po.note %}{{po.note|truncatechars:290}}{% endif %}</p></div>
+                  <div class="col"><p>หมายเหตุ/เงื่อนไขการสั่งซื้อ/สั่งจ้าง : {% if po.note %}{{po.note|truncatechars:290}}{% endif %}</p></div>
                 </div>
                 <div class="row">
                   <div class="col"><p>สถานที่จัดส่ง : {% if po.delivery %}{{po.delivery}}{% endif %}</p></div>
@@ -287,7 +287,7 @@
       <div class="po-actions-group">
         <button type="button" class="btn btn-outline-info hidden-print" onclick="scrollToTop();setDateTimePrint();window.print();">
           <i class="fas fa-print"></i>
-          ปริ้นใบสั่งซื้อ
+          ปริ้นใบสั่งซื้อ/ใบสั่งจ้าง
         </button>
       </div>
     </div>

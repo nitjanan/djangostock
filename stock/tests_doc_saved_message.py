@@ -37,18 +37,18 @@ class DocSavedMessageTestCase(SimpleTestCase):
 
     def test_po_already_approved_is_edit(self):
         po = PurchaseOrder(ref_no='S001', is_draft=False, approver_status_id=2)
-        self.assertEqual(self._message(po), ['บันทึกการแก้ไขใบสั่งซื้อ S001 เรียบร้อยแล้ว'])
+        self.assertEqual(self._message(po), ['บันทึกการแก้ไขใบสั่งซื้อ/ใบสั่งจ้าง S001 เรียบร้อยแล้ว'])
 
     def test_po_draft(self):
         po = PurchaseOrder(ref_no='S001', is_draft=True, approver_status_id=1)
-        self.assertEqual(self._message(po), ['บันทึกแบบร่างใบสั่งซื้อ S001 เรียบร้อยแล้ว'])
+        self.assertEqual(self._message(po), ['บันทึกแบบร่างใบสั่งซื้อ/ใบสั่งจ้าง S001 เรียบร้อยแล้ว'])
 
     def test_redirect_list_focus_adds_message_only_with_request(self):
         po = PurchaseOrder(id=5, ref_no='S001', is_draft=False, approver_status_id=1)
         request = self._request()
         response = redirect_list_focus('viewPO', po, request)
         self.assertTrue(response.url.endswith('?tab=process&focus=5'))
-        self.assertEqual([str(m) for m in request._messages], ['บันทึกและส่งอนุมัติใบสั่งซื้อ S001 เรียบร้อยแล้ว'])
+        self.assertEqual([str(m) for m in request._messages], ['บันทึกและส่งอนุมัติใบสั่งซื้อ/ใบสั่งจ้าง S001 เรียบร้อยแล้ว'])
         #ไม่ส่ง request (เช่น createPR / reApprovePR ที่มีข้อความของตัวเอง) ไม่เพิ่มข้อความ
         request2 = self._request()
         redirect_list_focus('viewPO', po)

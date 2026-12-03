@@ -521,7 +521,7 @@
           </div>
           <div class="col-md-6">
             <div class="d-flex flex-wrap align-items-center mb-2">
-              <h5 class="mb-0 mr-2">ใบสั่งซื้อ</h5>
+              <h5 class="mb-0 mr-2">ใบสั่งซื้อ/ใบสั่งจ้าง</h5>
               {% if po.is_re_approve == True %}
                 <span class="badge badge-danger mr-2">ฉบับแก้ไข</span>
               {% endif %}
@@ -534,7 +534,7 @@
               {% endfor %}
             </div>
             <dl class="row po-meta mb-0">
-              <dt class="col-5">เลขที่ใบสั่งซื้อ</dt>
+              <dt class="col-5">เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง</dt>
               <dd class="col-7 font-weight-bold">{{po.ref_no}}</dd>
               <dt class="col-5">วันที่</dt>
               <dd class="col-7">{{po.created}}</dd>
@@ -557,7 +557,7 @@
         <div class="col-lg-8 order-lg-2 mb-3">
           <div class="card po-card h-100">
             <div class="card-header">
-              <h5><i class="fas fa-store text-primary mr-2"></i>ข้อมูลผู้จำหน่ายและใบสั่งซื้อ</h5>
+              <h5><i class="fas fa-store text-primary mr-2"></i>ข้อมูลผู้จำหน่ายและใบสั่งซื้อ/ใบสั่งจ้าง</h5>
             </div>
             <div class="card-body">
               {% if form.quotation_pdf.errors %}
@@ -818,7 +818,7 @@
         <div id="required-summary" class="po-required-summary d-none" role="alert"></div>
         <button type="button" class="btn btn-outline-info hidden-print" onclick="printPOFromShowPage();">
             <i class="fas fa-print"></i>
-            ปริ้นใบสั่งซื้อ
+            ปริ้นใบสั่งซื้อ/ใบสั่งจ้าง
         </button>
       </div>
     </form>
@@ -1779,13 +1779,13 @@ function setDateTimePrint(){
 
     function printPOFromShowPage() {
       if (poFormAtLoad !== null && poFormSnapshot() !== poFormAtLoad
-          && !confirm('มีข้อมูลที่ยังไม่ได้บันทึก ใบสั่งซื้อที่ปริ้นจะเป็นข้อมูลที่บันทึกไว้ล่าสุด\nต้องการปริ้นต่อหรือไม่?')) {
+          && !confirm('มีข้อมูลที่ยังไม่ได้บันทึก ใบสั่งซื้อ/ใบสั่งจ้างที่ปริ้นจะเป็นข้อมูลที่บันทึกไว้ล่าสุด\nต้องการปริ้นต่อหรือไม่?')) {
         return;
       }
       var frame = $('#po-print-frame');
       if (!frame.length) {
         //ซ่อนไว้นอกจอ (ไม่ใช้ display:none เพราะบางเบราว์เซอร์จะไม่ render หน้าใน iframe)
-        frame = $('<iframe id="po-print-frame" title="ปริ้นใบสั่งซื้อ" aria-hidden="true" tabindex="-1"></iframe>')
+        frame = $('<iframe id="po-print-frame" title="ปริ้นใบสั่งซื้อ/ใบสั่งจ้าง" aria-hidden="true" tabindex="-1"></iframe>')
           .css({ position: 'fixed', left: '-10000px', top: 0, width: '1200px', height: '800px', border: 0 })
           .appendTo('body');
       }

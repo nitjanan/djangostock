@@ -408,7 +408,7 @@ class ReceiveFilter(django_filters.FilterSet):
 
 ReceiveFilter.base_filters['id'].label = 'รหัส'
 ReceiveFilter.base_filters['ref_no'].label = 'รหัส'
-ReceiveFilter.base_filters['po__ref_no'].label = 'รหัสใบสั่งซื้อ'
+ReceiveFilter.base_filters['po__ref_no'].label = 'รหัสใบสั่งซื้อ/ใบสั่งจ้าง'
 ReceiveFilter.base_filters['start_created'].label = 'วันที่รับเข้า'
 ReceiveFilter.base_filters['end_created'].label = 'ถึง'
 ReceiveFilter.base_filters['po__distributor'].label = 'ผู้จำหน่าย'
@@ -668,7 +668,7 @@ class AllDetailsFilter(django_filters.FilterSet):
             ('RQ', 'ใบขอเบิก'),
             ('PR', 'ใบขอซื้อ'),
             ('CP', 'ใบเปรียบเทียบ'),
-            ('PO', 'ใบสั่งซื้อ'),
+            ('PO', 'ใบสั่งซื้อ/ใบสั่งจ้าง'),
         ),
     )
 

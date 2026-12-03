@@ -625,7 +625,7 @@
                         <div><dt>รับของแล้ว</dt><dd>{% if row.purchase_order.is_receive %}ใช่ ({{ row.purchase_order.receive_update|date:"d/m/Y" }}){% else %}ยัง{% if row.purchase_order.due_receive_update %} (กำหนด {{ row.purchase_order.due_receive_update|date:"d/m/Y" }}){% endif %}{% endif %}</dd></div>
                         {% if row.purchase_order.note %}<span class="chain-panel__note">{{ row.purchase_order.note }}</span>{% endif %}
                       </dl>
-                      {% else %}<div class="chain-panel__empty">ยังไม่มีใบสั่งซื้อ</div>{% endif %}
+                      {% else %}<div class="chain-panel__empty">ยังไม่มีใบสั่งซื้อ/ใบสั่งจ้าง</div>{% endif %}
                     </div>
                   </div>
 
