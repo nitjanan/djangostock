@@ -167,7 +167,7 @@ class CarLogbookExcelCompanyNameTestCase(TestCase):
     def test_expenses_summary_has_company_column(self):
         ws = self._workbook("excelExpensesByCarLog", "ALL").active
         self.assertEqual(ws["B4"].value, "บริษัท")  # B4:B5 merge
-        self.assertEqual(ws["E4"].value, "ปริมาณที่ใช้")  # คอลัมน์อื่นเลื่อนไป 1
+        self.assertEqual(ws["E4"].value, "ปริมาณที่ใช้จาก Express")  # คอลัมน์อื่นเลื่อนไป 1
         rows = [(r[1], r[2]) for r in ws.iter_rows(min_row=6, max_col=3, values_only=True)]
         self.assertEqual(rows, [("Branch", "C1"), ("Head Office", "C1"), ("Head Office", "C2")])
 

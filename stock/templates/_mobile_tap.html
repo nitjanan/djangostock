@@ -1,0 +1,129 @@
+{% comment %}
+ความรู้สึกตอนกดแบบ mobile app สำหรับหน้าที่เข้าจาก /mobileMenu/
+- กดแล้วปุ่ม/การ์ดยุบลงเล็กน้อยและเข้มขึ้น + ระลอกคลื่น (ripple) จากจุดที่นิ้วแตะ
+- ปิดกรอบสีฟ้าตอนแตะของ browser และตัดหน่วง 300ms ของการแตะสองครั้งเพื่อซูม
+ใช้ class .is-pressed ที่ใส่ด้วย JS ตอน pointerdown แทน :active เพราะ iOS Safari ไม่แสดง :active ถ้าไม่มี touch listener
+{% endcomment %}
+<style>
+    html { -webkit-tap-highlight-color: transparent; }
+
+    .btn, a, button, summary, label, select, input, textarea,
+    .select2-selection, .page-link, .card {
+        touch-action: manipulation;
+    }
+
+    .m-tap {
+        overflow: hidden;
+        transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    .m-tap.is-pressed {
+        transform: scale(.96);
+        filter: brightness(.93);
+    }
+
+    /* การ์ดเมนู/การ์ดรายการ ยุบน้อยกว่าปุ่ม และเงาหดลง */
+    .m-tap.m-tap-card.is-pressed {
+        transform: scale(.975);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .12) !important;
+    }
+
+    /* แถบหัวข้อพับ/กาง (เที่ยวที่ 2, งานที่ 2 ...) แค่พื้นเข้มขึ้น ไม่ยุบ */
+    .m-tap.m-tap-flat.is-pressed {
+        transform: none;
+        filter: none;
+        background-color: rgba(0, 0, 0, .05);
+    }
+
+    .m-ripple {
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+        background: currentColor;
+        opacity: .18;
+        transform: scale(0);
+        animation: m-ripple .45s ease-out forwards;
+    }
+
+    @keyframes m-ripple {
+        to { transform: scale(1); opacity: 0; }
+    }
+
+    /* ช่องกรอก: ตอนแตะให้กรอบชัดขึ้นทันที */
+    .form-control:focus, .select2-container--open .select2-selection {
+        transition: border-color .12s ease, box-shadow .12s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .m-tap, .m-tap.is-pressed { transition: none; transform: none; }
+        .m-ripple { display: none; }
+    }
+</style>
+<script>
+(function () {
+    //ปุ่ม / การ์ดเมนู / ปุ่มในฟอร์ม ที่ให้มี feedback ตอนกด
+    var TAP = [
+        '.btn', 'button:not(.close)', '.page-link', '.upload-label', '.cl-more',
+        '.select2-selection', 'a > .card', 'a.card', '.list-card', '.card[onclick]',
+        'details > summary', '.dropdown-item', '.list-group-item-action',
+        'input[type=submit]', 'input[type=button]'
+    ].join(',');
+    var CARD = 'a > .card, a.card, .list-card, .card[onclick]';
+    var FLAT = 'details > summary, .dropdown-item, .list-group-item-action';
+
+    function target(e) {
+        var el = e.target.closest ? e.target.closest(TAP) : null;
+        if (!el || el.disabled || el.classList.contains('disabled') || el.getAttribute('aria-disabled') === 'true') return null;
+        if (!el.classList.contains('m-tap')) {
+            el.classList.add('m-tap');
+            //ripple ต้องอ้างตำแหน่งกับตัวปุ่ม แต่ไม่ทับปุ่มที่ absolute/fixed อยู่แล้ว (เช่นปุ่มลอย กลับไป)
+            if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+            if (el.matches(CARD)) el.classList.add('m-tap-card');
+            if (el.matches(FLAT)) el.classList.add('m-tap-flat');
+        }
+        return el;
+    }
+
+    function ripple(el, e) {
+        var r = el.getBoundingClientRect();
+        var size = Math.max(r.width, r.height) * 2;
+        var s = document.createElement('span');
+        s.className = 'm-ripple';
+        s.style.width = s.style.height = size + 'px';
+        s.style.left = (e.clientX - r.left - size / 2) + 'px';
+        s.style.top = (e.clientY - r.top - size / 2) + 'px';
+        el.appendChild(s);
+        setTimeout(function () { s.remove(); }, 500);
+    }
+
+    var pressed = null, pressedAt = 0;
+
+    function release() {
+        if (!pressed) return;
+        var el = pressed;
+        pressed = null;
+        //ให้เห็นยุบอย่างน้อย ~100ms แม้แตะเร็วมาก
+        setTimeout(function () { el.classList.remove('is-pressed'); }, Math.max(0, 100 - (Date.now() - pressedAt)));
+    }
+
+    document.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        var el = target(e);
+        if (!el) return;
+        pressed = el;
+        pressedAt = Date.now();
+        el.classList.add('is-pressed');
+        ripple(el, e);
+    }, { passive: true });
+
+    ['pointerup', 'pointercancel', 'dragstart'].forEach(function (t) {
+        document.addEventListener(t, release, { passive: true });
+    });
+    //เลื่อนจอ = ไม่ได้ตั้งใจกด
+    window.addEventListener('scroll', release, { passive: true });
+    //ทำให้ iOS Safari ใช้ :active ได้ด้วย
+    document.addEventListener('touchstart', function () {}, { passive: true });
+})();
+</script>

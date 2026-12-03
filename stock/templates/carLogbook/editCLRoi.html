@@ -216,16 +216,11 @@
                 </div>
 
                 <div class="cl-card">
-                    <div class="cl-sec"><i class="fas fa-gas-pump"></i>ปริมาณที่ใช้</div>
+                    <div class="cl-sec"><i class="fas fa-comment-alt"></i>หมายเหตุ</div>
                     <div class="cl-qty">
-                        <div class="form-group"><label>{{ form.oil.label }}</label>{{ form.oil|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.gas.label }}</label>{{ form.gas|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.engine.label }}</label>{{ form.engine|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.hydraulic.label }}</label>{{ form.hydraulic|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.grease.label }}</label>{{ form.grease|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.coolant.label }}</label>{{ form.coolant|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.DW_water.label }}</label>{{ form.DW_water|add_class:"form-control" }}</div>
-                        <div class="form-group"><label>{{ form.note.label }}</label>{{ form.note|add_class:"form-control"|attr:"rows:1" }}</div>
+                        {# ซ่อนช่องน้ำมันและของเหลวไว้ก่อน แต่ยังส่งค่าเดิมเป็น hidden ไม่งั้นกดบันทึกแล้วค่าเดิมจะถูกล้างเป็น NULL #}
+                        {{ form.oil.as_hidden }}{{ form.gas.as_hidden }}{{ form.engine.as_hidden }}{{ form.hydraulic.as_hidden }}{{ form.grease.as_hidden }}{{ form.coolant.as_hidden }}{{ form.DW_water.as_hidden }}
+                        <div class="form-group" style="grid-column:1/-1;"><label>{{ form.note.label }}</label>{{ form.note|add_class:"form-control"|attr:"rows:1" }}</div>
                     </div>
                 </div>
             </div>

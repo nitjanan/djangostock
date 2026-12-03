@@ -5,6 +5,7 @@
 {% load widget_tweaks %}
 {% load templatehelpers %}
 {% block css %}
+{% include '_mobile_tap.html' %}
 <!-- Select2 CSS -->
 <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
 
@@ -38,6 +39,9 @@
             <div class="cl-field cl-search">
                 {{ form.car.label_tag }}
                 {{ form.car }}
+                {% if bound_car %}
+                <div id="car_hint" class="cl-mile-hint is-filled"><i class="fas fa-exclamation-circle"></i><span><b>ดึงทะเบียนที่ผูกไว้</b> · ถ้าใช้รถคันอื่นเปลี่ยนได้</span></div>
+                {% endif %}
             </div>
         </section>
 
@@ -72,6 +76,7 @@
                     {{ form.mile_end |attr:"required:true"|attr:"inputmode:decimal" }}
                 </div>
             </div>
+            <div id="mile_start_hint" class="cl-mile-hint"><i class="fas fa-info-circle"></i><span>เลือกทะเบียนรถแล้ว ระบบจะดึงไมล์ล่าสุดมาใส่ให้</span></div>
         </section>
 
         <section class="cl-section">
@@ -170,6 +175,7 @@
             </details>
         </section>
 
+        {% comment %} ปิดส่วนน้ำมันและของเหลวไว้ก่อน (ฟิลด์ใน model เป็น null/blank ได้ ไม่กรอกก็บันทึกได้)
         <section class="cl-section">
             <h3 class="cl-section-title"><i class="bi bi-fuel-pump"></i> น้ำมันและของเหลว <span class="cl-optional">กรอกเฉพาะที่เติม</span></h3>
             <div class="cl-row">
@@ -182,6 +188,7 @@
                 <div class="cl-field">{{ form.DW_water.label_tag }}{{ form.DW_water|attr:"inputmode:decimal" }}</div>
             </div>
         </section>
+        {% endcomment %}
 
         <section class="cl-section">
             <h3 class="cl-section-title"><i class="bi bi-chat-left-text"></i> หมายเหตุ</h3>
@@ -258,6 +265,36 @@
         searchJobByCarDep("id_job3", 'expense_dept_radios3', 'id_exd_job3');
         searchJobByCarDep("id_job4", 'expense_dept_radios4', 'id_exd_job4');
     });
+
+    {% if bound_car %}
+    //ทะเบียนรถดึงคันที่ผูกไว้มาให้ เปลี่ยนเป็นคันอื่นแล้วบอกให้รู้ว่าไม่ใช่คันที่ผูกไว้
+    var boundCarId = "{{ bound_car.id }}";
+    var boundCarCode = "{{ bound_car.code|escapejs }}";
+    $('#id_car').on('change', function() {
+        var $hint = $('#car_hint');
+        if ($(this).val() === boundCarId) {
+            $hint.addClass('is-filled').html('<i class="fas fa-exclamation-circle"></i><span><b>ดึงทะเบียนที่ผูกไว้</b> · ถ้าใช้รถคันอื่นเปลี่ยนได้</span>');
+        } else {
+            //ใส่รหัสรถเป็น text ไม่ใช่ HTML
+            $hint.removeClass('is-filled').empty().append(
+                $('<i class="fas fa-info-circle"></i>'),
+                $('<span>').text('เปลี่ยนจากทะเบียนที่ผูกไว้ (' + boundCarCode + ')')
+            );
+        }
+    });
+    {% endif %}
+
+    {% if not form.is_bound %}
+    //เปิดหน้าใหม่ที่มีทะเบียนตั้งต้น: โหลดรายละเอียดงานของแผนกรถคันนั้นเลย (เดิมโหลดตอนเปลี่ยนทะเบียนเท่านั้น)
+    $(function() {
+        if ($('#id_car').val()) {
+            searchJobByCarDep("id_job1", 'expense_dept_radios1', 'id_exd_job1');
+            searchJobByCarDep("id_job2", 'expense_dept_radios2', 'id_exd_job2');
+            searchJobByCarDep("id_job3", 'expense_dept_radios3', 'id_exd_job3');
+            searchJobByCarDep("id_job4", 'expense_dept_radios4', 'id_exd_job4');
+        }
+    });
+    {% endif %}
 
     function searchJobByCarDep(idJob, containerId, exdId){
         var tmpJob = $("#"+ idJob).val();
@@ -578,6 +615,46 @@
 
     $('#id_car').on('change', function() {
         searchPmRound();
+        fillLatestMile('id_mile_start', 'mile_start_hint', true);
+    });
+
+    //ไมล์เริ่มต้น = เลขไมล์ล่าสุดของทะเบียนนั้น (จากใบบันทึกการใช้รถล่าสุด) แก้เองได้
+    //force=false ใช้ตอนโหลดหน้า จะไม่ทับค่าที่มีอยู่แล้ว (เช่นบันทึกไม่ผ่านแล้วกลับมาหน้าเดิม)
+    //แก้ไมล์เริ่มต้นเองแล้ว เอาพื้นเหลืองของช่องออก (ข้อความยังอยู่ให้รู้ว่าค่าตั้งต้นมาจากไหน)
+    $(document).on('input', '.cl-mile-filled', function(){ $(this).removeClass('cl-mile-filled'); });
+
+    function fillLatestMile(inputId, hintId, force){
+        var id_car = $('#id_car').val();
+        var $input = $('#' + inputId);
+        var $hint = $('#' + hintId);
+        if(!id_car){
+            return;
+        }
+        if(!force && $input.val() !== ''){
+            return;
+        }
+        $.ajax({
+            url: '{% url "carLatestMile" %}',
+            data: { 'id_car': id_car },
+            dataType: 'json',
+            success: function (data) {
+                if (data.mile !== null) {
+                    $input.val(data.mile).addClass('cl-mile-filled');
+                    $hint.addClass('is-filled').attr('title', 'ใบวันที่ ' + data.created + (data.ref_no ? ' เลขที่ ' + data.ref_no : ''))
+                        .html('<i class="fas fa-exclamation-circle"></i><span><b>ดึงจากไมล์ล่าสุด</b> '
+                            + data.created.slice(0, 5) + ' · ตรวจกับหน้าปัด หากไม่ตรงแก้ไขได้</span>');
+                } else {
+                    if (force) { $input.val(''); }
+                    $input.removeClass('cl-mile-filled');
+                    $hint.removeClass('is-filled')
+                        .html('<i class="fas fa-info-circle"></i><span>ยังไม่มีไมล์ล่าสุดของรถคันนี้ กรอกเอง</span>');
+                }
+            }
+        });
+    }
+
+    $(function() {
+        fillLatestMile('id_mile_start', 'mile_start_hint', false);
     });
 
     $("#id_mile_end").blur(function() {

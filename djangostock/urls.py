@@ -315,6 +315,7 @@ urlpatterns = [
     path('baseCarDepartment/api/all/',views.allBaseCarDepartment,name="allBaseCarDepartment"),
 
     path('searchPmRound/',views.searchPmRound,name="searchPmRound"),
+    path('carLatestMile/',views.carLatestMile,name="carLatestMile"),
 
     path('dashboard/app/api/',views.apiOverviewDashboardAPP,name="apiOverviewDashboardAPP"),
 
