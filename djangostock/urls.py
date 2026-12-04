@@ -344,6 +344,7 @@ urlpatterns = [
     path('all/exp/repair/docs/api/between/<str:start_date>/<str:end_date>/',views.getapiExpRepairDocsAll,name="getapiExpRepairDocsAll"),
     path('all/exp/unmatched/api/between/<str:start_date>/<str:end_date>/',views.getapiExpUnmatchedAll,name="getapiExpUnmatchedAll"),
     path('all/carlog/jobs/api/between/<str:start_date>/<str:end_date>/',views.getapiCarlogJobsAll,name="getapiCarlogJobsAll"),
+    path('all/carlog/last/mile/api/',views.getapiCarlogLastMileAll,name="getapiCarlogLastMileAll"),
     path('all/po/spend/summary/api/between/<str:start_date>/<str:end_date>/',views.getapiPoSpendSummaryAll,name="getapiPoSpendSummaryAll"),
     path('poSpend/categoryMap/',views.poSpendCategoryMap,name="poSpendCategoryMap"),
     path('poSpend/oilPrice/',views.poSpendOilPrice,name="poSpendOilPrice"),
