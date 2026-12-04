@@ -35,3 +35,14 @@ class CanEditApproverUserPOTestCase(TestCase):
         user = self.make_user('plain_user')
         self.assertFalse(can_edit_approver_user_po(user, False))
         self.assertFalse(can_edit_approver_user_po(user, True))
+
+    def test_re_approve_po_from_cp_cannot_edit(self):
+        """ฉบับแก้ไขของใบจาก CP ก็ล็อกผู้อนุมัติ (เปลี่ยนได้ทางปุ่มดึงข้อมูลจากใบเปรียบเทียบเท่านั้น)"""
+        purchasing = self.make_user('purchasing_cp_re', [self.purchasing_group])
+        edit_approver = self.make_user('edit_approver_re', [self.edit_approver_group])
+        self.assertFalse(can_edit_approver_user_po(purchasing, True, is_re_approve=True))
+        self.assertFalse(can_edit_approver_user_po(edit_approver, True, is_re_approve=True))
+
+    def test_re_approve_still_requires_group(self):
+        user = self.make_user('plain_user_re')
+        self.assertFalse(can_edit_approver_user_po(user, True, is_re_approve=True))

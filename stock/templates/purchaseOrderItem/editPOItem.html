@@ -525,6 +525,9 @@
               {% if po.is_re_approve == True %}
                 <span class="badge badge-danger mr-2">ฉบับแก้ไข</span>
               {% endif %}
+              {% if po.is_wait_cp %}
+                <span class="badge badge-warning mr-2">รอใบเปรียบเทียบอนุมัติ</span>
+              {% endif %}
               {% for item in po_items %}
                 {% if item.item.requisit.memorandum_pdf %}
                   {% ifchanged item.item.requisit.memorandum_pdf %}
@@ -533,6 +536,24 @@
                 {% endif %}
               {% endfor %}
             </div>
+            {% if cpBlocked %}
+              <div class="alert alert-danger py-2">ใบเปรียบเทียบราคา {{po.cp.ref_no}} ไม่อนุมัติหรือถูกยกเลิก</div>
+            {% elif cpNotApproved %}
+              <div class="alert alert-warning py-2">ใบเปรียบเทียบราคา {{po.cp.ref_no}} ยังไม่อนุมัติ</div>
+            {% endif %}
+            {% if cpApprovedSendToApprover %}
+              <div class="alert alert-info py-2">ใบเปรียบเทียบราคาอนุมัติแล้ว กดบันทึกและส่งอนุมัติเพื่อส่งให้ผู้อนุมัติใบสั่งซื้อ</div>
+            {% endif %}
+            {% if cpMismatch %}
+              <div class="alert alert-warning py-2">ราคา/รายการไม่ตรงกับใบเปรียบเทียบราคา กรุณาดึงข้อมูลใหม่ หรือส่งให้ผู้อนุมัติพิจารณา</div>
+            {% endif %}
+            {% if canPullFromCP %}
+              {# form แยกจากฟอร์มหลักของหน้า (ห้ามซ้อนฟอร์ม) #}
+              <form method="post" action="{% url 'pullPOFromComparisonPrice' po.id %}" class="mb-2 hidden-print" onsubmit="return confirm('ดึงข้อมูลจากใบเปรียบเทียบราคามาแทนที่ ราคา รายการสินค้า และผู้จำหน่าย ? ข้อมูลที่ยังไม่บันทึกในหน้านี้จะหายไป')">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-sync-alt"></i> ดึงข้อมูลจากใบเปรียบเทียบราคา</button>
+              </form>
+            {% endif %}
             <dl class="row po-meta mb-0">
               <dt class="col-5">เลขที่ใบสั่งซื้อ/ใบสั่งจ้าง</dt>
               <dd class="col-7 font-weight-bold">{{po.ref_no}}</dd>
@@ -981,8 +1002,8 @@ $(function() {
       $('#div_id_created').hide();
     "{% endif %}"
 
-    //ปิดไม่ให้แก้ผู้อนุมัติใบสั่งซื้อหากไม่มีสิทธิ
-    "{% if not isEditApproverUserPO %}"
+    //ปิดไม่ให้แก้ผู้อนุมัติใบสั่งซื้อหากไม่มีสิทธิ (ใบจากใบเปรียบเทียบแสดงผู้อนุมัติแบบล็อก ไม่ซ่อน)
+    "{% if not isEditApproverUserPO and not isLockPOItem %}"
       $('#div_id_approver_user').hide();
     "{% endif %}"
 

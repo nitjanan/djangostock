@@ -184,6 +184,9 @@
                     </button>
                 </div>
                 <div class="modal-body">
+                    {% if activePOs %}
+                    <div class="alert alert-warning">ใบเปรียบเทียบนี้มีใบสั่งซื้อที่ยังใช้งานอยู่: {% for apo in activePOs %}{{ apo.ref_no }}{% if not forloop.last %}, {% endif %}{% endfor %} กรุณายกเลิกใบสั่งซื้อเองหากไม่ใช้แล้ว</div>
+                    {% endif %}
                     {{cancel_form.cancel_reason | add_class:"form-control is-invalid"}}
                 </div>
                 <div class="modal-footer">
