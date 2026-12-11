@@ -18,7 +18,7 @@ from django.forms.fields import ImageField
 from import_export.admin import ImportExportModelAdmin
 from import_export import fields, resources
 from import_export.widgets import ForeignKeyWidget
-from stock.models import BaseCredit, BaseDelivery, BaseDepartment, BaseIsoCode, BasePermission, BaseSparesType, BaseUnit, BaseVatType, Category, ComparisonPrice, ComparisonPriceDistributor, ComparisonPriceItem, Position, PositionBasePermission, Product, CartItem, Cart, Order, OrderItem, PurchaseOrder, PurchaseRequisition, Requisition, RequisitionItem, BaseApproveStatus, BaseUrgency, UserProfile, Distributor, DistributorCandidate, DistributorRuleGroup, DistributorRule, DistributorForm, BaseVisible, BaseVendorOrigin, ReceiveItem, BaseDistributorType, BaseDistributorGenre, BaseAffiliatedCompany, BasePrefix, PurchaseOrderItem, BaseCMType, BaseBranchCompany, BranchCompanyBaseAdress, BaseAddress, BaseIsoCode, Document, BaseGrade, BasePOType, BaseRepairType, BaseCar, BaseBrokeType, BaseRequisitionType, BaseExpenseDepartment, BaseExpenses, BaseAgency, Invoice, InvoiceItem, RateDistributor, BaseMAType, CarLogbook, Maintenance, BaseCarDepartment, UserCarDepartment, BaseJobCarDep, ApproveCarDepartment, PmRoundItem, BaseOrigSta, BaseCarType, PushSubscription
+from stock.models import BaseCredit, BaseDelivery, BaseDepartment, BaseIsoCode, BasePermission, BaseSparesType, BaseUnit, BaseVatType, Category, ComparisonPrice, ComparisonPriceDistributor, ComparisonPriceItem, Position, PositionBasePermission, Product, CartItem, Cart, Order, OrderItem, PurchaseOrder, PurchaseRequisition, Requisition, RequisitionItem, BaseApproveStatus, BaseUrgency, UserProfile, Distributor, DistributorCandidate, DistributorRuleGroup, DistributorRule, DistributorForm, BaseVisible, BaseVendorOrigin, ReceiveItem, BaseDistributorType, BaseDistributorGenre, BaseAffiliatedCompany, BasePrefix, PurchaseOrderItem, BaseCMType, BaseBranchCompany, BranchCompanyBaseAdress, BaseAddress, BaseIsoCode, Document, BaseGrade, BasePOType, BaseRepairType, BaseCar, BaseBrokeType, BaseRequisitionType, BaseExpenseDepartment, BaseExpenses, BaseAgency, Invoice, InvoiceItem, RateDistributor, BaseMAType, CarLogbook, Maintenance, BaseCarDepartment, UserCarDepartment, BaseJobCarDep, ApproveCarDepartment, PmRoundItem, BaseOrigSta, BaseCarType, PushSubscription, BaseMachineGroup
 from .resources import ReceiveItemResource, DistributorResource, UserProfileResource
 from django.utils.translation import gettext_lazy as _
 from django.utils.html import format_html, format_html_join
@@ -460,21 +460,31 @@ class BaseCarResource(resources.ModelResource):
         attribute='car_type',
         widget=ForeignKeyWidget(BaseCarType, 'name'))
 
+    # export/import เป็นรหัสกลุ่ม (เช่น CRP)
+    machine_group = fields.Field(
+        column_name='machine_group',
+        attribute='machine_group',
+        widget=ForeignKeyWidget(BaseMachineGroup, 'code'))
+
     class Meta:
         model = BaseCar
-        fields = ('id', 'code', 'name', 'rq_type', 'car_dep', 'car_type', 'pm_round', 'start_year', 'brand', 'car_model')
-        export_order = ('id', 'code', 'name', 'rq_type', 'car_dep', 'car_type', 'pm_round', 'start_year', 'brand', 'car_model')
+        fields = ('id', 'code', 'name', 'rq_type', 'car_dep', 'car_type', 'machine_group', 'pm_round', 'start_year', 'brand', 'car_model')
+        export_order = ('id', 'code', 'name', 'rq_type', 'car_dep', 'car_type', 'machine_group', 'pm_round', 'start_year', 'brand', 'car_model')
 
 class BaseCarAdmin(ImportExportModelAdmin):
     autocomplete_fields = ['car_type',]
     resource_class = BaseCarResource
 
-    list_display = ['id','code','name','rq_type', 'car_dep', 'car_type', 'pm_round', 'start_year', 'brand', 'car_model']#แสดงรายการสินค้าในรูปแบบตาราง
+    list_display = ['id','code','name','rq_type', 'car_dep', 'car_type', 'machine_group', 'pm_round', 'start_year', 'brand', 'car_model']#แสดงรายการสินค้าในรูปแบบตาราง
     # car_dep เลือก "ว่าง" ได้ = รถที่ยังไม่ได้ตั้งแผนก (dashboard จัดไว้แท็บ "อื่นๆ")
-    list_filter = ['car_dep', 'car_type']
-    search_fields = ['code', 'name','rq_type__name', 'car_type__name', 'car_dep__name', 'brand', 'car_model']
+    list_filter = ['car_dep', 'machine_group', 'car_type']
+    list_select_related = ['rq_type', 'car_dep', 'car_type', 'machine_group']
+    search_fields = ['code', 'name','rq_type__name', 'car_type__name', 'car_dep__name', 'machine_group__code', 'machine_group__name', 'brand', 'car_model']
     form = BaseCarAdminForm
     change_list_template = 'admin/stock/basecar/change_list.html'
+
+    class Media:
+        js = ('stock/js/basecar_machine_group.js',)
 
     def get_urls(self):
         custom_urls = [
@@ -590,8 +600,22 @@ class MaintenanceAdmin(ImportExportModelAdmin):
     search_fields = ('ref_no', 'name__first_name', 'car__name', 'car__code')
 
 class BaseCarTypeAdmin(ImportExportModelAdmin):
-    list_display = ['id','name'] #แสดงรายการสินค้าในรูปแบบตาราง
+    list_display = ['id','name', 'default_machine_group'] #แสดงรายการสินค้าในรูปแบบตาราง
+    list_editable = ['default_machine_group']
+    list_filter = ['default_machine_group']
     search_fields = ['name',]
+
+class BaseMachineGroupAdmin(ImportExportModelAdmin):
+    list_display = ['id', 'code', 'name', 'color_swatch', 'sort_order', 'is_rental', 'is_machine']
+    list_editable = ['sort_order', 'is_rental', 'is_machine']
+    search_fields = ['code', 'name']
+
+    @admin.display(description='สี')
+    def color_swatch(self, obj):
+        if not obj.color:
+            return '-'
+        return format_html('<span style="display:inline-block;width:14px;height:14px;background:{};'
+                           'vertical-align:middle;border:1px solid #999"></span> {}', obj.color, obj.color)
 
 class BaseCarDepartmentAdmin(ImportExportModelAdmin):
     list_display = ['id','name'] #แสดงรายการสินค้าในรูปแบบตาราง
@@ -738,6 +762,7 @@ admin.site.register(BaseMAType, BaseMATypeAdmin)
 admin.site.register(CarLogbook, CarLogbookAdmin)
 admin.site.register(Maintenance, MaintenanceAdmin)
 admin.site.register(BaseCarType, BaseCarTypeAdmin)
+admin.site.register(BaseMachineGroup, BaseMachineGroupAdmin)
 admin.site.register(BaseCarDepartment, BaseCarDepartmentAdmin)
 admin.site.register(BaseJobCarDep, BaseJobCarDepAdmin)
 admin.site.register(BaseOrigSta, BaseOrigStaAdmin)

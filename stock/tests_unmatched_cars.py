@@ -2,7 +2,7 @@
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from .models import BaseBranchCompany, BaseCar
@@ -39,6 +39,8 @@ class SummarizeTestCase(SimpleTestCase):
         )
 
 
+# หน้า changelist โหลด stock/js/basecar_machine_group.js ซึ่งไม่มีใน manifest ของ staticfiles ตอนเทสต์
+@override_settings(STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
 class UnmatchedAdminViewTestCase(TestCase):
 
     @classmethod

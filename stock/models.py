@@ -344,8 +344,29 @@ class BaseBrokeType(models.Model):
     def __str__(self):
         return str(self.name)
     
+class BaseMachineGroup(models.Model):
+    """กลุ่มเครื่องจักรสำหรับรายงานซ่อมบำรุง (ตาม Mockup Machine Maintenance) fleet dashboard ดึงไปใช้กรอง/รวมยอด"""
+    code = models.CharField(max_length=10, unique=True, verbose_name="รหัสกลุ่ม")
+    name = models.CharField(max_length=100, verbose_name="ชื่อกลุ่มเครื่องจักร")
+    color = models.CharField(max_length=7, blank=True, default="", verbose_name="สีในกราฟ (#rrggbb)")
+    sort_order = models.PositiveSmallIntegerField(default=0, verbose_name="ลำดับ")
+    is_rental = models.BooleanField(default=False, verbose_name="เครื่องเช่า")
+    # False = ศูนย์ต้นทุน / อาคาร / เครื่องชั่ง ฯลฯ ไม่นับเป็นจำนวนเครื่องตอนหาค่าเฉลี่ยต่อเครื่อง
+    is_machine = models.BooleanField(default=True, verbose_name="นับเป็นเครื่องจักร")
+
+    class Meta:
+        db_table = 'BaseMachineGroup'
+        ordering = ('sort_order', 'id')
+        verbose_name = 'กลุ่มเครื่องจักร'
+        verbose_name_plural = 'ข้อมูลกลุ่มเครื่องจักร'
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
 class BaseCarType(models.Model):
     name = models.CharField(max_length=255,unique=True, verbose_name="ชื่อชนิดรถ/เครื่องจักร")
+    # ค่าเริ่มต้นของ BaseCar.machine_group เมื่อเลือกชนิดนี้ (แก้รายคันได้)
+    default_machine_group = models.ForeignKey(BaseMachineGroup, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="กลุ่มเครื่องจักรเริ่มต้น")
 
     class Meta:
         db_table = 'BaseCarType'
@@ -374,6 +395,7 @@ class BaseCar(models.Model):
     rq_type = models.ForeignKey(BaseRequisitionType, on_delete=models.CASCADE, blank=True, null=True, verbose_name="ประเภทใบขอเบิก") #ประเภทใบขอเบิก
     car_dep = models.ForeignKey(BaseCarDepartment,on_delete=models.CASCADE,null=True, blank=True, verbose_name="แผนกทะเบียนรถ/เครื่องจักร/หน่วยงาน")
     car_type = models.ForeignKey(BaseCarType,on_delete=models.CASCADE,null=True, blank=True, verbose_name="ชนิดรถ/เครื่องจักร")
+    machine_group = models.ForeignKey(BaseMachineGroup, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="กลุ่มเครื่องจักร")
     pm_round = models.IntegerField(blank=True, null=True, verbose_name="รอบทำ PM ทุก ๆ (กิโลเมตร หรือ ชั่วโมง)")
     start_year = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="ปีที่เริ่มใช้งาน (ค.ศ.)")
     brand = models.CharField(max_length=100, blank=True, null=True, verbose_name="ยี่ห้อ")
