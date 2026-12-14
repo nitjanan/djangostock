@@ -411,6 +411,45 @@ class BaseCar(models.Model):
     def __str__(self):
         return str(self.name) + str(self.code)
 
+class BaseCarRemarkMap(models.Model):
+    """remark ในเอกสาร Express ที่จับคู่อัตโนมัติไม่ได้ -> รถที่มีอยู่แล้ว (เช็คก่อนกติกาใน stock/car_match.py)
+
+    ใช้แทนการแก้เอกสารย้อนหลัง เช่น พิมพ์ผิด 'ผต 2049', ต่อท้ายรหัส 'PC210:P6-จำรัส', ทะเบียนที่ซ้ำ 2 คัน
+    เทียบแบบ normalize (ไม่สนช่องว่าง - . ตัวพิมพ์เล็กใหญ่) 'ผต 2049' กับ 'ผต-2049' จึงใช้แถวเดียวกัน
+    """
+    remark = models.CharField(max_length=255, verbose_name="หมายเหตุในเอกสาร Express")
+    remark_key = models.CharField(max_length=255, unique=True, editable=False, verbose_name="หมายเหตุ (normalize)")
+    car = models.ForeignKey(BaseCar, on_delete=models.CASCADE, related_name='remark_maps', verbose_name="รถ/เครื่องจักร/หน่วยงาน")
+    note = models.CharField(max_length=255, blank=True, default='', verbose_name="หมายเหตุการ Map")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="สร้างเมื่อ")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="แก้ไขล่าสุด")
+
+    class Meta:
+        db_table = 'BaseCarRemarkMap'
+        ordering = ('remark',)
+        verbose_name = 'Map หมายเหตุในเอกสารกับรถ'
+        verbose_name_plural = 'Map หมายเหตุในเอกสารกับรถ'
+
+    def __str__(self):
+        return f'{self.remark} -> {self.car}'
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from stock.car_match import normalize_text
+
+        key = normalize_text(self.remark)
+        if not key:
+            raise ValidationError({'remark': 'หมายเหตุต้องมีตัวอักษรหรือตัวเลข'})
+        other = BaseCarRemarkMap.objects.filter(remark_key=key).exclude(pk=self.pk).select_related('car').first()
+        if other:
+            raise ValidationError({'remark': f'หมายเหตุนี้ Map ไว้แล้วกับ {other.car} ("{other.remark}")'})
+
+    def save(self, *args, **kwargs):
+        from stock.car_match import normalize_text
+
+        self.remark_key = normalize_text(self.remark)
+        super().save(*args, **kwargs)
+
 class BaseIsoCode(models.Model):
     r_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบขอเบิก")
     pr_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบขอซื้อ")

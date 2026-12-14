@@ -18,7 +18,7 @@ from django.forms.fields import ImageField
 from import_export.admin import ImportExportModelAdmin
 from import_export import fields, resources
 from import_export.widgets import ForeignKeyWidget
-from stock.models import BaseCredit, BaseDelivery, BaseDepartment, BaseIsoCode, BasePermission, BaseSparesType, BaseUnit, BaseVatType, Category, ComparisonPrice, ComparisonPriceDistributor, ComparisonPriceItem, Position, PositionBasePermission, Product, CartItem, Cart, Order, OrderItem, PurchaseOrder, PurchaseRequisition, Requisition, RequisitionItem, BaseApproveStatus, BaseUrgency, UserProfile, Distributor, DistributorCandidate, DistributorRuleGroup, DistributorRule, DistributorForm, BaseVisible, BaseVendorOrigin, ReceiveItem, BaseDistributorType, BaseDistributorGenre, BaseAffiliatedCompany, BasePrefix, PurchaseOrderItem, BaseCMType, BaseBranchCompany, BranchCompanyBaseAdress, BaseAddress, BaseIsoCode, Document, BaseGrade, BasePOType, BaseRepairType, BaseCar, BaseBrokeType, BaseRequisitionType, BaseExpenseDepartment, BaseExpenses, BaseAgency, Invoice, InvoiceItem, RateDistributor, BaseMAType, CarLogbook, Maintenance, BaseCarDepartment, UserCarDepartment, BaseJobCarDep, ApproveCarDepartment, PmRoundItem, BaseOrigSta, BaseCarType, PushSubscription, BaseMachineGroup
+from stock.models import BaseCredit, BaseDelivery, BaseDepartment, BaseIsoCode, BasePermission, BaseSparesType, BaseUnit, BaseVatType, Category, ComparisonPrice, ComparisonPriceDistributor, ComparisonPriceItem, Position, PositionBasePermission, Product, CartItem, Cart, Order, OrderItem, PurchaseOrder, PurchaseRequisition, Requisition, RequisitionItem, BaseApproveStatus, BaseUrgency, UserProfile, Distributor, DistributorCandidate, DistributorRuleGroup, DistributorRule, DistributorForm, BaseVisible, BaseVendorOrigin, ReceiveItem, BaseDistributorType, BaseDistributorGenre, BaseAffiliatedCompany, BasePrefix, PurchaseOrderItem, BaseCMType, BaseBranchCompany, BranchCompanyBaseAdress, BaseAddress, BaseIsoCode, Document, BaseGrade, BasePOType, BaseRepairType, BaseCar, BaseBrokeType, BaseRequisitionType, BaseExpenseDepartment, BaseExpenses, BaseAgency, Invoice, InvoiceItem, RateDistributor, BaseMAType, CarLogbook, Maintenance, BaseCarDepartment, UserCarDepartment, BaseJobCarDep, ApproveCarDepartment, PmRoundItem, BaseOrigSta, BaseCarType, PushSubscription, BaseMachineGroup, BaseCarRemarkMap
 from .resources import ReceiveItemResource, DistributorResource, UserProfileResource
 from django.utils.translation import gettext_lazy as _
 from django.utils.html import format_html, format_html_join
@@ -523,11 +523,13 @@ class BaseCarAdmin(ImportExportModelAdmin):
             rows = [r for r in rows if str(r['branch_company']) == company_id]
         names = {str(c.id): c.name for c in companies}
         add_url = reverse('admin:stock_basecar_add')
+        map_url = reverse('admin:stock_basecarremarkmap_add')
         changelist_url = reverse('admin:stock_basecar_changelist')
         for row in rows:
             name, code = suggest_car(row['remark'])
             row['company_name'] = names.get(str(row['branch_company']), row['branch_company'])
             row['add_url'] = f"{add_url}?{urlencode({'name': name, 'code': code})}"
+            row['map_url'] = f"{map_url}?{urlencode({'remark': row['remark']})}"
             row['search_url'] = f"{changelist_url}?{urlencode({'q': name})}"
 
         context = {
@@ -604,6 +606,18 @@ class BaseCarTypeAdmin(ImportExportModelAdmin):
     list_editable = ['default_machine_group']
     list_filter = ['default_machine_group']
     search_fields = ['name',]
+
+class BaseCarRemarkMapAdmin(admin.ModelAdmin):
+    """remark ที่จับคู่อัตโนมัติไม่ได้ -> รถที่มีอยู่แล้ว (เพิ่มจากหน้า "รายการที่ยังจับคู่ไม่ได้" ได้)"""
+    list_display = ['remark', 'car', 'car_code', 'note', 'updated_at']
+    list_select_related = ['car']
+    search_fields = ['remark', 'remark_key', 'car__code', 'car__name', 'note']
+    autocomplete_fields = ['car']
+    fields = ['remark', 'car', 'note']
+
+    @admin.display(description='code', ordering='car__code')
+    def car_code(self, obj):
+        return obj.car.code
 
 class BaseMachineGroupAdmin(ImportExportModelAdmin):
     list_display = ['id', 'code', 'name', 'color_swatch', 'sort_order', 'is_rental', 'is_machine']
@@ -751,6 +765,7 @@ admin.site.register(BaseGrade, BaseGradeAdmin)
 admin.site.register(BasePOType, BasePOTypeAdmin)
 admin.site.register(BaseRepairType, BaseRepairTypeAdmin)
 admin.site.register(BaseCar, BaseCarAdmin)
+admin.site.register(BaseCarRemarkMap, BaseCarRemarkMapAdmin)
 admin.site.register(BaseBrokeType, BaseBrokeTypeAdmin)
 admin.site.register(BaseRequisitionType, BaseRequisitionTypeAdmin)
 admin.site.register(BaseExpenseDepartment, BaseExpenseDepartmentAdmin)

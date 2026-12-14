@@ -19,7 +19,7 @@ CARS = [
 class CarMatchTestCase(SimpleTestCase):
 
     def setUp(self):
-        self.name_map, self.code_map = build_car_maps(CARS)
+        self.name_map, self.code_map = build_car_maps(CARS, remark_map={})
 
     def match(self, remark):
         car = resolve_car(remark, self.name_map, self.code_map)

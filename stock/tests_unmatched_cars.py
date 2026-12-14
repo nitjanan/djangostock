@@ -67,6 +67,7 @@ class UnmatchedAdminViewTestCase(TestCase):
         self.assertContains(res, 'บริษัทหนึ่ง')
         self.assertContains(res, '1,234.50')
         self.assertContains(res, '?name=SY375H&amp;code=J2')
+        self.assertContains(res, reverse('admin:stock_basecarremarkmap_add') + '?remark=SY375H%28J2%29')
         self.assertContains(res, '1 คันที่ยังไม่ได้ตั้งแผนก')
 
     def test_shows_error_when_express_unavailable(self):

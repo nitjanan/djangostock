@@ -18,7 +18,7 @@ class BuildDocRowsTest(SimpleTestCase):
         self.name_map, self.code_map = build_car_maps([
             {"id": 1, "name": "ตฆ-551 ชบ", "code": "J6", "car_dep": 3},
             {"id": 2, "name": "ภบ-2100", "code": "T1", "car_dep": 2},
-        ])
+        ], remark_map={})
 
     def test_matches_car_by_remark_and_cleans_fields(self):
         rows = build_doc_rows(
