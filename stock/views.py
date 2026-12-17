@@ -41,6 +41,7 @@ from .meter_hours import meter_hours_by_car_month
 from .unmatched_cars import collect_unmatched
 from .exp_car import maintenance_cars, resolve_exp_car
 from .exp_repair_docs import collect_repair_docs
+from .exp_issue_summary import collect_issue_lines, collect_issue_summary
 from .maintenance_process import collect_maintenance_process
 from .carlog_jobs import collect_carlog_jobs, collect_last_miles
 from .po_spend_summary import collect_po_spend_summary
@@ -12679,6 +12680,30 @@ def getapiExpRepairAll(request, start_date, end_date):
 def getapiExpRepairDocsAll(request, start_date, end_date):
     """ใบจ่ายสินค้าภายใน-อะไหล่ รายใบ พร้อมรถที่จับคู่แล้ว (stock/exp_repair_docs.py)"""
     return Response(collect_repair_docs(start_date, end_date))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def getapiExpIssueSummaryAll(request, start_date, end_date):
+    """ยอดเบิกพัสดุ (อะไหล่ + น้ำมัน) แยกหมวดค่าใช้จ่าย ต่อบริษัท/เดือน/รถ (stock/exp_issue_summary.py)"""
+    return Response(collect_issue_summary(start_date, end_date))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def getapiExpIssueLinesAll(request, start_date, end_date):
+    """บรรทัดใบเบิกพัสดุ (อะไหล่ + น้ำมัน) พร้อมรถ/หมวด ทีละบรรทัด (stock/exp_issue_summary.py)
+
+    dashboard ดึงทีละเดือน ช่วงยาวเกิน 93 วันตอบ 400 กันข้อมูลก้อนใหญ่เกิน
+    """
+    try:
+        start = datetime.datetime.strptime(start_date, "%Y-%m-%d").date()
+        end = datetime.datetime.strptime(end_date, "%Y-%m-%d").date()
+    except ValueError:
+        return Response({"detail": "รูปแบบวันที่ต้องเป็น YYYY-MM-DD"}, status=400)
+    if end < start or (end - start).days > 93:
+        return Response({"detail": "ช่วงวันที่ต้องไม่เกิน 93 วัน"}, status=400)
+    return Response(collect_issue_lines(start, end))
 
 
 ###############################################################################
