@@ -35,7 +35,11 @@ class ContentTypeRestrictedFileField(FileField):
     def clean(self, *args, **kwargs):
         data = super(ContentTypeRestrictedFileField, self).clean(*args, **kwargs)
 
-        file = data.file
+        #ตรวจเฉพาะไฟล์ที่อัปโหลดใหม่ (_file ถูกตั้งไว้) ไฟล์เดิมที่เก็บไว้แล้วไม่ต้องเปิดอ่าน
+        #(เดิม data.file เปิดไฟล์จากที่เก็บ ถ้าไฟล์หายจากดิสก์ บันทึกฟอร์มจะ error FileNotFoundError)
+        file = getattr(data, '_file', None)
+        if file is None:
+            return data
         try:
             content_type = file.content_type
             if content_type in self.content_types:
