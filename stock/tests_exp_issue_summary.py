@@ -29,7 +29,11 @@ class IssueKindTest(SimpleTestCase):
         self.assertEqual(issue_kind("AR-G0-049", "ค่าบริการ"), "service")
         self.assertEqual(issue_kind("TR-G0-010", "อะไหล่"), "parts")
         self.assertEqual(issue_kind("BB-G0-014", "วัตถุระเบิด"), "explosive")
-        self.assertEqual(issue_kind("BB-G0-016", "อะไหล่"), "explosive")  # อุปกรณ์ระเบิด
+        # อุปกรณ์เจาะกลุ่ม BB- ที่ Express ตั้งเป็นอะไหล่/สิ้นเปลือง (ก้านเจาะ หัวเจาะ สายคอนเน็ตติ้ง)
+        # นับเป็นอะไหล่ ตามรายงานค่าใช้จ่ายพัสดุ ส่วน BB- ที่ไม่มี stktyp ยังเป็นวัตถุระเบิด
+        self.assertEqual(issue_kind("BB-G0-019", "อะไหล่"), "parts")
+        self.assertEqual(issue_kind("BB-G0-015", "สิ้นเปลือง"), "parts")
+        self.assertEqual(issue_kind("BB-G0-012", ""), "explosive")
         self.assertEqual(issue_kind(None, None), "parts")
 
 

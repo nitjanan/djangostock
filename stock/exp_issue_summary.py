@@ -24,7 +24,7 @@ FUEL_STKTYP = {"น้ำมันดีเซล", "ดีเซล", "น้�
 LUBE_STKTYP = {"น้ำมันหล่อลื่น", "น้ำมันหล่อ", "นำมันหล่อลื่น"}
 # รหัสค่าบริการ/งานจ้าง (RE-) และงาน PM ภายนอก (SV-) เบิกผ่านใบจ่ายเหมือนอะไหล่
 SERVICE_PREFIXES = ("RE-", "SV-")
-# วัตถุระเบิด/อุปกรณ์ระเบิด (กลุ่มสินค้า BB-) ต้นทุนการผลิต ไม่ใช่ค่าซ่อมบำรุง
+# วัตถุระเบิด (stktyp วัตถุระเบิด หรือกลุ่มสินค้า BB- ที่ไม่มี stktyp) ต้นทุนการผลิต ไม่ใช่ค่าซ่อมบำรุง
 EXPLOSIVE_STKTYP = {"วัตถุระเบิด"}
 EXPLOSIVE_PREFIXES = ("BB-",)
 # เลขเอกสารชุดเพิ่มนอกจาก invoice_code / oi_invoice_code ของบริษัท (รหัส BaseBranchCompany)
@@ -68,7 +68,9 @@ def issue_kind(stkcod, stktyp):
         return FUEL
     if typ in LUBE_STKTYP or code.startswith("OT"):
         return GREASE if code.startswith("OT-GE") else LUBE
-    if typ in EXPLOSIVE_STKTYP or code.startswith(EXPLOSIVE_PREFIXES):
+    # BB- ดูรหัสเฉพาะเมื่อไม่มี stktyp: อุปกรณ์เจาะ (ก้านเจาะ หัวเจาะ สายคอนเน็ตติ้ง) ที่ตั้งเป็นอะไหล่/
+    # สิ้นเปลือง นับเป็นอะไหล่ ให้ตรงกับรายงานค่าใช้จ่ายพัสดุ (exportExcelByIVExpense แยกคอลัมน์ตาม stktyp)
+    if typ in EXPLOSIVE_STKTYP or (not typ and code.startswith(EXPLOSIVE_PREFIXES)):
         return EXPLOSIVE
     if "บริการ" in typ or code.startswith(SERVICE_PREFIXES):
         return SERVICE
