@@ -47,7 +47,7 @@ from .carlog_jobs import collect_carlog_jobs, collect_last_miles
 from .po_spend_summary import collect_po_spend_summary
 from . import po_spend_settings
 from .oil_price import OilPriceError, ensure_today_price, fetch_today, product_name as oil_price_product_name
-from stock.models import MarketOilPriceDaily, PoSpendType
+from stock.models import MarketOilPriceDaily, PoSpendType, BaseMachineGroup
 from tablib import Dataset
 from django.db.models import Q
 from django.core.cache import cache
@@ -82,7 +82,7 @@ from rest_framework.decorators import api_view
 from rest_framework.pagination import PageNumberPagination
 
 from .tokens import create_jwt_pair_for_user
-from stock.serializers import SignUpSerializer, PurchaseOrderSerializer, PurchaseOrderItemSerializer, BaseCarSerializer, UserCarDepartmentSerializer, BaseCarDepartmentSerializer, BaseCarTypeSerializer, BaseRepairTypeSerializer, ExpBaseCarSerializer
+from stock.serializers import SignUpSerializer, PurchaseOrderSerializer, PurchaseOrderItemSerializer, BaseCarSerializer, UserCarDepartmentSerializer, BaseCarDepartmentSerializer, BaseCarTypeSerializer, BaseRepairTypeSerializer, ExpBaseCarSerializer, BaseMachineGroupSerializer
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from django.db.models import OuterRef, Subquery, Exists
@@ -12073,6 +12073,7 @@ def apiOverviewDashboardAPP(request):
         'Api Overview Dashboard App':'/dashboard/app/api/',
 
         'GET Exp BaseCarType':'/exp/basecartype/api/',
+        'GET Exp BaseMachineGroup':'/exp/basemachinegroup/api/',
         'GET Exp BaseRepairType':'/exp/baserepairtype/api/',
         'GET Exp BaseCarDepartment':'/exp/basecardepartment/api/',
         'GET Exp BaseCar':'/exp/basecar/api/',
@@ -12093,6 +12094,16 @@ def apiExpBaseCarType(request):
     paginator = SmallResultsSetPagination()
     result_page = paginator.paginate_queryset(queryset, request)
     serializer = BaseCarTypeSerializer(result_page, many=True)
+    return paginator.get_paginated_response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def apiExpBaseMachineGroup(request):
+    """กลุ่มเครื่องจักร (ตาม Mockup Machine Maintenance) ให้ fleet dashboard ใช้กรอง/รวมยอด"""
+    queryset = BaseMachineGroup.objects.all()
+    paginator = SmallResultsSetPagination()
+    result_page = paginator.paginate_queryset(queryset, request)
+    serializer = BaseMachineGroupSerializer(result_page, many=True)
     return paginator.get_paginated_response(serializer.data)
 
 @api_view(['GET'])
@@ -12122,6 +12133,7 @@ def apiExpBaseCar(request):
         'name',
         'car_dep',
         'car_type',
+        'machine_group',  # dashboard ใช้กรอง/รวมยอดตามกลุ่มเครื่องจักร
         'start_year',  # dashboard แสดงในตารางรายการรถ
         'brand',
         'car_model',

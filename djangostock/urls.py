@@ -320,6 +320,7 @@ urlpatterns = [
     path('dashboard/app/api/',views.apiOverviewDashboardAPP,name="apiOverviewDashboardAPP"),
 
     path('exp/basecartype/api/',views.apiExpBaseCarType,name="apiExpBaseCarType"),
+    path('exp/basemachinegroup/api/',views.apiExpBaseMachineGroup,name="apiExpBaseMachineGroup"),
     path('exp/baserepairtype/api/',views.apiExpBaseRepairType,name="apiExpBaseRepairType"),
     path('exp/basecardepartment/api/',views.apiExpBaseCarDepartment,name="apiExpBaseCarDepartment"),
     path('exp/basecar/api/',views.apiExpBaseCar,name="apiExpBaseCar"),

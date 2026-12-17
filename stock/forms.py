@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models.fields.related import ManyToManyField
 from django.forms import fields, widgets, CheckboxSelectMultiple
 from django.contrib.auth.forms import UserCreationForm
+import json
 from stock.models import  BaseUrgency, Distributor, PurchaseOrder, PurchaseOrderItem, PurchaseRequisition, Requisition, RequisitionItem, PurchaseRequisition,UserProfile,ComparisonPrice, ComparisonPriceItem, ComparisonPriceDistributor, Receive, ReceiveItem, BaseVisible, BranchCompanyBaseAdress, BaseAddress, PositionBasePermission, RateDistributor, Product, BasePOType, BaseRequisitionType, BaseExpenseDepartment, BaseRepairType, BaseCar, BaseBrokeType, BaseExpenses, BaseAgency, BaseCar, Maintenance, CarLogbook, BaseJobCarDep, BaseOrigSta, DistributorRule, DistributorRuleGroup
 from django.utils.translation import gettext_lazy as _
 from django.forms import (formset_factory, modelformset_factory, inlineformset_factory)
@@ -645,8 +646,24 @@ class BaseCarAdminForm(forms.ModelForm):
         model = BaseCar
         fields = '__all__'
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        group = self.fields.get('machine_group')
+        if group is not None:
+            from stock.models import BaseCarType
+            # {id ชนิดรถ: id กลุ่มเริ่มต้น} ให้ basecar_machine_group.js เติมกลุ่มเมื่อเปลี่ยนชนิดรถ
+            defaults = dict(BaseCarType.objects.filter(default_machine_group__isnull=False)
+                            .values_list('id', 'default_machine_group_id'))
+            # ใน admin ช่อง FK ถูกห่อด้วย RelatedFieldWidgetWrapper ต้องใส่ attr ที่ widget ข้างใน
+            widget = getattr(group.widget, 'widget', group.widget)
+            widget.attrs['data-type-defaults'] = json.dumps({str(k): v for k, v in defaults.items()})
+            group.help_text = 'เลือกชนิดรถ/เครื่องจักรแล้วจะเติมกลุ่มเริ่มต้นของชนิดนั้นให้ แก้เองได้ ถ้าเว้นว่างจะใช้กลุ่มเริ่มต้นตอนบันทึก'
+
     def clean(self):
         cleaned_data = self.cleaned_data
+        car_type = cleaned_data.get('car_type')
+        if not cleaned_data.get('machine_group') and car_type is not None and car_type.default_machine_group_id:
+            cleaned_data['machine_group'] = car_type.default_machine_group
         #ลบช่องว่างหน้าและหลัง
         code = cleaned_data.get('code').strip() if cleaned_data.get('code') else ''
         name = cleaned_data.get('name').strip() if cleaned_data.get('name') else ''

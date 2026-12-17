@@ -11,6 +11,9 @@ remark คีย์มือ รูปแบบไม่ตรงกับ BaseC
 """
 import re
 
+# key ของ remark ที่ Map เอง (BaseCarRemarkMap) ใน code_map: normalize_text ไม่มี '@' จึงไม่ชนกับรหัสรถ
+REMARK_MAP_PREFIX = '@'
+
 # ตัวอักษรที่มักพิมพ์ผิด
 THAI_SIMILAR = {
     'ฏ': 'ฎ',
@@ -87,14 +90,25 @@ def remark_candidates(remark):
     return result
 
 
-def build_car_maps(cars):
+def load_remark_map():
+    """{remark ที่ normalize แล้ว: car_id} จาก BaseCarRemarkMap"""
+    from .models import BaseCarRemarkMap  # import ตอนเรียก: car_match ใช้ได้โดยไม่ต้องโหลด models
+
+    return dict(BaseCarRemarkMap.objects.values_list('remark_key', 'car_id'))
+
+
+def build_car_maps(cars, remark_map=None):
     """cars: iterable ของ dict ที่มี 'name' และ 'code' (key อื่นติดไปกับผลลัพธ์)
 
     คืน (name_map, code_map) key เป็นค่าที่ normalize แล้ว
     name_map มีทั้งชื่อเต็มและทะเบียนในชื่อ ('9กฬ-5586 กทม.' -> '9กฬ5586กทม' และ '9กฬ5586')
     ชื่อที่ซ้ำกันหลายคัน (เช่น 'รถจีน' 5 คัน) ไม่ใส่ใน name_map เพราะบอกไม่ได้ว่าคันไหน
     ต้องคีย์ code ใน remark แทน
+
+    remark_map: {remark ที่ normalize แล้ว: car_id} ที่ตั้งเอง (ไม่ส่ง = โหลดจาก BaseCarRemarkMap)
+    ใส่ไว้ใน code_map ด้วย key ขึ้นต้น REMARK_MAP_PREFIX ให้ resolve_car เช็คก่อนกติกาอื่น
     """
+    cars = list(cars)
     name_map = {}
     code_map = {}
     ambiguous = set()
@@ -117,11 +131,21 @@ def build_car_maps(cars):
     for key in ambiguous:
         del name_map[key]
 
+    if remark_map is None:
+        remark_map = load_remark_map()
+    by_id = {car.get('id'): car for car in cars}
+    for key, car_id in remark_map.items():
+        if car_id in by_id:
+            code_map[REMARK_MAP_PREFIX + key] = by_id[car_id]
+
     return name_map, code_map
 
 
 def resolve_car(remark, name_map, code_map):
-    """คืน dict ของรถที่ตรงกับ remark หรือ None ถ้าจับคู่ไม่ได้"""
+    """คืน dict ของรถที่ตรงกับ remark หรือ None ถ้าจับคู่ไม่ได้ (remark ที่ Map เองชนะกติกาอื่น)"""
+    mapped = code_map.get(REMARK_MAP_PREFIX + normalize_text(str(remark or '').replace('\xa0', ' ')))
+    if mapped is not None:
+        return mapped
     for kind, value in remark_candidates(remark):
         if kind in ('code', 'any') and value in code_map:
             return code_map[value]

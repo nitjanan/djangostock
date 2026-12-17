@@ -1,4 +1,4 @@
-from stock.models import PurchaseOrder, PurchaseOrderItem, BaseCar, UserCarDepartment, BaseCarDepartment, BaseCarType, BaseRepairType
+from stock.models import PurchaseOrder, PurchaseOrderItem, BaseCar, UserCarDepartment, BaseCarDepartment, BaseCarType, BaseRepairType, BaseMachineGroup
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from rest_framework.authtoken.models import Token
@@ -122,6 +122,12 @@ class BaseCarTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = BaseCarType
         fields = ('id', 'name')
+
+class BaseMachineGroupSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = BaseMachineGroup
+        fields = ('id', 'code', 'name', 'color', 'sort_order', 'is_rental', 'is_machine')
 
 class BaseRepairTypeSerializer(serializers.ModelSerializer):
 

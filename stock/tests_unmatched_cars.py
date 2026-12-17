@@ -2,7 +2,7 @@
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from .models import BaseBranchCompany, BaseCar
@@ -39,6 +39,8 @@ class SummarizeTestCase(SimpleTestCase):
         )
 
 
+# หน้า changelist โหลด stock/js/basecar_machine_group.js ซึ่งไม่มีใน manifest ของ staticfiles ตอนเทสต์
+@override_settings(STATICFILES_STORAGE="django.contrib.staticfiles.storage.StaticFilesStorage")
 class UnmatchedAdminViewTestCase(TestCase):
 
     @classmethod
@@ -65,6 +67,7 @@ class UnmatchedAdminViewTestCase(TestCase):
         self.assertContains(res, 'บริษัทหนึ่ง')
         self.assertContains(res, '1,234.50')
         self.assertContains(res, '?name=SY375H&amp;code=J2')
+        self.assertContains(res, reverse('admin:stock_basecarremarkmap_add') + '?remark=SY375H%28J2%29')
         self.assertContains(res, '1 คันที่ยังไม่ได้ตั้งแผนก')
 
     def test_shows_error_when_express_unavailable(self):

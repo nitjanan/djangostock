@@ -344,8 +344,29 @@ class BaseBrokeType(models.Model):
     def __str__(self):
         return str(self.name)
     
+class BaseMachineGroup(models.Model):
+    """กลุ่มเครื่องจักรสำหรับรายงานซ่อมบำรุง (ตาม Mockup Machine Maintenance) fleet dashboard ดึงไปใช้กรอง/รวมยอด"""
+    code = models.CharField(max_length=10, unique=True, verbose_name="รหัสกลุ่ม")
+    name = models.CharField(max_length=100, verbose_name="ชื่อกลุ่มเครื่องจักร")
+    color = models.CharField(max_length=7, blank=True, default="", verbose_name="สีในกราฟ (#rrggbb)")
+    sort_order = models.PositiveSmallIntegerField(default=0, verbose_name="ลำดับ")
+    is_rental = models.BooleanField(default=False, verbose_name="เครื่องเช่า")
+    # False = ศูนย์ต้นทุน / อาคาร / เครื่องชั่ง ฯลฯ ไม่นับเป็นจำนวนเครื่องตอนหาค่าเฉลี่ยต่อเครื่อง
+    is_machine = models.BooleanField(default=True, verbose_name="นับเป็นเครื่องจักร")
+
+    class Meta:
+        db_table = 'BaseMachineGroup'
+        ordering = ('sort_order', 'id')
+        verbose_name = 'กลุ่มเครื่องจักร'
+        verbose_name_plural = 'ข้อมูลกลุ่มเครื่องจักร'
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
 class BaseCarType(models.Model):
     name = models.CharField(max_length=255,unique=True, verbose_name="ชื่อชนิดรถ/เครื่องจักร")
+    # ค่าเริ่มต้นของ BaseCar.machine_group เมื่อเลือกชนิดนี้ (แก้รายคันได้)
+    default_machine_group = models.ForeignKey(BaseMachineGroup, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="กลุ่มเครื่องจักรเริ่มต้น")
 
     class Meta:
         db_table = 'BaseCarType'
@@ -374,6 +395,7 @@ class BaseCar(models.Model):
     rq_type = models.ForeignKey(BaseRequisitionType, on_delete=models.CASCADE, blank=True, null=True, verbose_name="ประเภทใบขอเบิก") #ประเภทใบขอเบิก
     car_dep = models.ForeignKey(BaseCarDepartment,on_delete=models.CASCADE,null=True, blank=True, verbose_name="แผนกทะเบียนรถ/เครื่องจักร/หน่วยงาน")
     car_type = models.ForeignKey(BaseCarType,on_delete=models.CASCADE,null=True, blank=True, verbose_name="ชนิดรถ/เครื่องจักร")
+    machine_group = models.ForeignKey(BaseMachineGroup, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="กลุ่มเครื่องจักร")
     pm_round = models.IntegerField(blank=True, null=True, verbose_name="รอบทำ PM ทุก ๆ (กิโลเมตร หรือ ชั่วโมง)")
     start_year = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="ปีที่เริ่มใช้งาน (ค.ศ.)")
     brand = models.CharField(max_length=100, blank=True, null=True, verbose_name="ยี่ห้อ")
@@ -388,6 +410,45 @@ class BaseCar(models.Model):
     
     def __str__(self):
         return str(self.name) + str(self.code)
+
+class BaseCarRemarkMap(models.Model):
+    """remark ในเอกสาร Express ที่จับคู่อัตโนมัติไม่ได้ -> รถที่มีอยู่แล้ว (เช็คก่อนกติกาใน stock/car_match.py)
+
+    ใช้แทนการแก้เอกสารย้อนหลัง เช่น พิมพ์ผิด 'ผต 2049', ต่อท้ายรหัส 'PC210:P6-จำรัส', ทะเบียนที่ซ้ำ 2 คัน
+    เทียบแบบ normalize (ไม่สนช่องว่าง - . ตัวพิมพ์เล็กใหญ่) 'ผต 2049' กับ 'ผต-2049' จึงใช้แถวเดียวกัน
+    """
+    remark = models.CharField(max_length=255, verbose_name="หมายเหตุในเอกสาร Express")
+    remark_key = models.CharField(max_length=255, unique=True, editable=False, verbose_name="หมายเหตุ (normalize)")
+    car = models.ForeignKey(BaseCar, on_delete=models.CASCADE, related_name='remark_maps', verbose_name="รถ/เครื่องจักร/หน่วยงาน")
+    note = models.CharField(max_length=255, blank=True, default='', verbose_name="หมายเหตุการ Map")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="สร้างเมื่อ")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="แก้ไขล่าสุด")
+
+    class Meta:
+        db_table = 'BaseCarRemarkMap'
+        ordering = ('remark',)
+        verbose_name = 'Map หมายเหตุในเอกสารกับรถ'
+        verbose_name_plural = 'Map หมายเหตุในเอกสารกับรถ'
+
+    def __str__(self):
+        return f'{self.remark} -> {self.car}'
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from stock.car_match import normalize_text
+
+        key = normalize_text(self.remark)
+        if not key:
+            raise ValidationError({'remark': 'หมายเหตุต้องมีตัวอักษรหรือตัวเลข'})
+        other = BaseCarRemarkMap.objects.filter(remark_key=key).exclude(pk=self.pk).select_related('car').first()
+        if other:
+            raise ValidationError({'remark': f'หมายเหตุนี้ Map ไว้แล้วกับ {other.car} ("{other.remark}")'})
+
+    def save(self, *args, **kwargs):
+        from stock.car_match import normalize_text
+
+        self.remark_key = normalize_text(self.remark)
+        super().save(*args, **kwargs)
 
 class BaseIsoCode(models.Model):
     r_code = models.TextField(max_length=255, verbose_name="รหัส iso ใบขอเบิก")
